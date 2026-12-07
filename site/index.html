@@ -29,6 +29,7 @@ a{color:inherit}
 .tick span{white-space:nowrap;font-variant-numeric:tabular-nums}
 .tick b{color:#fff;font-weight:600}
 .meta{color:#a9abb1;font-size:14px;margin:0 0 10px}
+.meta a{color:#ffb08a;text-underline-offset:3px}
 h1{font-size:clamp(30px,4.2vw,48px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 22px;text-wrap:balance;max-width:24ch}
 h2{font-size:24px;line-height:1.15;letter-spacing:-.01em;font-weight:600;margin:0 0 6px;text-wrap:balance}
 h3{font-size:17px;font-weight:600;margin:22px 0 2px}
@@ -128,7 +129,7 @@ footer p{max-width:85ch}
 <body>
 <header class="band top"><div class="wrap">
   <div class="tick" id="tick" aria-label="Market ticker"><span>Loading index levels…</span></div>
-  <p class="meta" id="meta">NSE market breadth</p>
+  <p class="meta"><span id="meta">NSE market breadth</span> · <a href="guide.html">How to use this page</a></p>
   <h1 id="head">Reading market breadth…</h1>
   <div class="figs" id="figs"></div>
 </div></header>
@@ -249,7 +250,7 @@ footer p{max-width:85ch}
 
 <footer class="band"><div class="wrap">
   <p><b>Method.</b> <span id="uni">Liquid NSE stocks</span>. Daily prices from Yahoo Finance, adjusted for splits and bonuses; index levels from NSE's daily index file; industries from Yahoo, falling back to NSE's sector. Refreshed after each NSE close. History uses today's list of liquid stocks, so stocks that have since delisted are missing from past counts. The read is a fixed rule: <i>Strong</i> when 60%+ of stocks are above their 50-day average and 1-month highs outnumber lows; <i>Weak</i> when 40% or fewer are above and lows outnumber highs; <i>Improving</i> or <i>Deteriorating</i> when the majority leans one way short of those levels.</p>
-  <p>Market information, not investment advice. Breadth helps judge risk, not direction.</p>
+  <p>Market information, not investment advice. Breadth helps judge risk, not direction. <a href="guide.html">How to use this page</a>.</p>
   <p id="built"></p>
 </div></footer>
 

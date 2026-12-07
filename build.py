@@ -373,18 +373,49 @@ def market_read(pct50: float, net1m: int, thrust: int) -> str:
     return "Neutral"
 
 
+GLITCH = 0.6        # a one-day jump this big that reverses next day is a bad price, not a trade
+CORP_DROP = -0.35   # NSE price bands make a real one-day fall this big very rare: treat it as a
+                    # demerger / unadjusted split and scale the earlier prices to match
+
+
+def clean_prices(p: dict[str, pd.DataFrame]) -> tuple[dict[str, pd.DataFrame], list[dict]]:
+    c, h, l = p["close"].copy(), p["high"].copy(), p["low"].copy()
+    # 1. one-bar glitches: price jumps and comes straight back
+    prev, nxt = c.ffill().shift(1), c.shift(-1)
+    jump = c / prev - 1
+    back = nxt / prev - 1
+    bad = (jump.abs() >= GLITCH) & (back.abs() <= 0.3)
+    for f in (c, h, l):
+        f[bad] = np.nan
+    # 2. corporate actions Yahoo did not adjust: back-adjust everything before the drop
+    events = []
+    drop = c / c.ffill().shift(1) - 1
+    for sym in drop.columns[(drop <= CORP_DROP).any()]:
+        for when in drop.index[drop[sym] <= CORP_DROP]:
+            factor = 1 + drop.at[when, sym]
+            before = c.index < when
+            for f in (c, h, l):
+                f.loc[before, sym] *= factor
+            events.append({"symbol": sym, "date": when.strftime("%Y-%m-%d"),
+                           "fall": round(100 * (factor - 1), 1)})
+    print(f"  cleaned: {int(bad.values.sum())} bad prices dropped, {len(events)} demergers/splits adjusted")
+    return {**p, "close": c, "high": h, "low": l}, events
+
+
 def build_breadth(p: dict[str, pd.DataFrame]) -> pd.DataFrame:
     c, h, l = p["close"], p["high"], p["low"]
     alive = c.notna()
     sma50 = c.rolling(50, min_periods=50).mean()
     sma200 = c.rolling(200, min_periods=200).mean()
 
-    def new_high(n):  # today's intraday high is the highest high of the last n sessions
-        hh = h.rolling(n, min_periods=n).max()
+    # Today's intraday high is the highest high of the last n sessions. A stock listed more
+    # recently than n sessions (but at least 20 ago) counts against its high since listing.
+    def new_high(n):
+        hh = h.rolling(n, min_periods=min(n, 20)).max()
         return ((h >= hh) & hh.notna()).sum(axis=1)
 
     def new_low(n):
-        ll = l.rolling(n, min_periods=n).min()
+        ll = l.rolling(n, min_periods=min(n, 20)).min()
         return ((l <= ll) & ll.notna()).sum(axis=1)
 
     r1 = c / c.shift(1) - 1
@@ -488,6 +519,7 @@ def main() -> None:
     p = get_prices(uni["symbol"].tolist())
     print(f"  {p['close'].shape[1]} with prices x {p['close'].shape[0]} sessions, "
           f"last {p['close'].index[-1].date()}")
+    p, adjusted = clean_prices(p)
 
     list_syms = liquid(p, LIST_MIN_CR)
     breadth_syms = liquid(p, BREADTH_MIN_CR)
@@ -520,6 +552,7 @@ def main() -> None:
         "rated": int(stocks["rs"].notna().sum()),
         "breadthMinCr": BREADTH_MIN_CR, "listMinCr": LIST_MIN_CR,
         "lookbacks": LOOKBACKS, "thresholds": THRESHOLDS,
+        "adjusted": [e for e in adjusted if e["symbol"] in set(list_syms)],
     }
     (OUT / "breadth.json").write_text(json.dumps(
         {"meta": meta, "indices": idx, "days": to_records(bo)}, separators=(",", ":")))

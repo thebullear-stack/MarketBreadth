@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breadth Gauge Guide</title>
+<meta name="claude:search" content="A how-to guide for an NSE market-breadth dashboard: a five-minute daily routine, what each section shows and how to read it, how to build and import TradingView watchlists, a worked position-sizing example, and notes on the data. Plain document with a dark header band and orange highlights.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a clear operating manual for a trading tool
+   IDEA the instrument's printed manual: routine first, then one entry per dial
+   PICTURE the daily routine as a numbered route of six stations across the top
+   COLOUR same as the dashboard: aluminium ground, black band, orange pointer
+   TYPE Geist 600 headings + Geist text
+   LAYOUT black band with title and routine; section links; one column of reference entries */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1c1d20);--ink:light-dark(#0b0b0c,#ececed);--mute:light-dark(#555962,#a3a6ad);--rule:light-dark(#c7c9ce,#34363b);--acc:#ff4f00;--up:light-dark(#17804a,#41c27a);--dn:light-dark(#c4301c,#ff6b55);--band:#0b0b0c;--bandInk:#f3f3f4}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+.wrap{max-width:1040px;margin:0 auto}
+.band{padding:clamp(24px,3.5vw,48px) max(5vw,16px)}
+.top{background:var(--band);color:var(--bandInk)}
+.top a{color:#ffb08a}
+.meta{color:#a9abb1;font-size:14px;margin:0 0 10px}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 14px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;font-weight:600;margin:0 0 8px;text-wrap:balance}
+h3{font-size:18px;font-weight:600;margin:20px 0 4px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18px;color:#d4d6da;max-width:62ch}
+.route{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin-top:26px;counter-reset:st}
+.route a{display:block;text-decoration:none;padding:14px 12px 4px;border-top:3px solid #34363b;position:relative;color:var(--bandInk)}
+.route a:before{counter-increment:st;content:counter(st);position:absolute;top:-15px;left:12px;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#0b0b0c;font-weight:700;font-size:14px;display:grid;place-items:center}
+.route a:hover{border-top-color:var(--acc)}
+.route b{display:block;font-weight:600;margin-top:8px}
+.route span{font-size:13px;color:#a9abb1;line-height:1.4;display:block}
+nav.toc{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px)}
+nav.toc .scroll{display:flex;gap:6px 18px;overflow-x:auto;max-width:1040px;margin:0 auto;font-size:14px;white-space:nowrap}
+nav.toc a{flex:none;text-decoration:none;color:var(--mute);padding:6px 0}
+nav.toc a:hover{color:var(--ink)}
+section.entry{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:22px 24px;margin-bottom:18px}
+.kv{display:grid;grid-template-columns:9em minmax(0,1fr);gap:6px 18px;margin:10px 0 0}
+.kv dt{color:var(--mute);font-size:14px;padding-top:2px}
+.kv dd{margin:0}
+.tip{border-left:3px solid var(--acc);padding:6px 0 6px 14px;margin:14px 0 0;max-width:70ch}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 4px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-weight:500;color:var(--mute);font-size:14px}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+ol,ul{margin:0 0 12px;padding-left:1.3em;max-width:70ch}
+li{margin:4px 0}
+.btn{display:inline-block;padding:10px 16px;border-radius:6px;background:var(--acc);color:#0b0b0c;font-weight:600;text-decoration:none}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:820px){.route{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:28px}}
+@media(max-width:600px){.route{grid-template-columns:repeat(2,minmax(0,1fr))}.kv{grid-template-columns:minmax(0,1fr);gap:2px}.kv dt{padding-top:10px}section.entry{padding:18px 16px}table{font-size:14px}th,td{padding:6px}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <p class="meta"><a href="./">← Back to the dashboard</a></p>
+  <h1>How to use the NSE Breadth Gauge</h1>
+  <p class="lede">Breadth asks one question: are most stocks joining the move, or only a few? This page shows how to read each part of the dashboard in about five minutes after the close, and how to turn it into a watchlist and a position size.</p>
+  <div class="route" aria-label="Daily routine">
+    <a href="#headline"><b>Read the headline</b><span>Today's read and the five key figures</span></a>
+    <a href="#ladder"><b>Highs against lows</b><span>Is the move broad or narrow?</span></a>
+    <a href="#sessions"><b>The last 125 sessions</b><span>Is the trend in breadth turning?</span></a>
+    <a href="#clusters"><b>Find the leaders</b><span>Which industries are making highs</span></a>
+    <a href="#momentum"><b>Build a watchlist</b><span>Scanner, 52-week highs, RS rating</span></a>
+    <a href="#sizer"><b>Size the trade</b><span>Shares from entry, stop and risk</span></a>
+  </div>
+</div></header>
+
+<nav class="toc" aria-label="Sections"><div class="scroll">
+  <a href="#when">When it updates</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
+</div></nav>
+
+<main class="band"><div class="wrap">
+
+<section class="entry" id="when">
+  <h2>When it updates</h2>
+  <p>The dashboard rebuilds itself every weekday at about <b>4:30 pm IST</b>, after NSE closes, and shows that day's final figures. During market hours you are looking at the previous close; the date at the top of the page says which session. On NSE holidays nothing changes. If the page looks old, press <b>Ctrl + F5</b> to reload it.</p>
+  <p>Your filters, chosen period and position-sizer inputs are remembered in your own browser, so the page opens the way you left it.</p>
+</section>
+
+<section class="entry" id="ticker">
+  <h2>Market ticker</h2>
+  <p>The line at the very top: the day's change in the <b>Nifty 50</b>, <b>Nifty Midcap 100</b>, <b>Nifty Smallcap 100</b> and <b>India VIX</b>, how far the Nifty is above or below its 50-day average, and how far it is from its 52-week high.</p>
+  <p class="tip">Compare the index with breadth below it. A Nifty near its high while most stocks sit below their 50-day average means a few large stocks are carrying the index: a narrow, fragile market.</p>
+</section>
+
+<section class="entry" id="headline">
+  <h2>Headline and key figures</h2>
+  <p>The headline gives today's <a href="#reads">read</a> and the share of stocks above their 50-day average. The five figures under it:</p>
+  <dl class="kv">
+    <dt>Above 50-day</dt><dd>Share of stocks closing above their 50-day average, and its change over the last 5 sessions. Short-term health of the market.</dd>
+    <dt>Above 200-day</dt><dd>The same against the 200-day average. Long-term health; it moves slowly.</dd>
+    <dt>1-month highs / lows</dt><dd>Stocks that traded above their highest (or below their lowest) price of the last 21 sessions today, with the net difference.</dd>
+    <dt>Up / down 4%+</dt><dd>Stocks that rose or fell 4% or more today, with total advancers and decliners. Many 4% gainers and few losers is buying pressure.</dd>
+    <dt>20-session thrust</dt><dd>Stocks up 25% or more over the last 20 sessions minus those down 25% or more. Rising thrust means momentum is spreading.</dd>
+  </dl>
+</section>
+
+<section class="entry" id="chart">
+  <h2>Breadth against the market (chart)</h2>
+  <p><b>Top line:</b> an equal-weight index of every stock counted, set to 100 at the start of the period, so a small stock counts as much as Reliance. <b>Orange area:</b> the share of stocks above their 50-day average. <b>Coloured strip</b> between them: each day's read.</p>
+  <p>Choose <b>6M, 1Y, 3Y or 5Y</b> at the top right. Move the mouse (or your finger) across the chart to read any day in the line above it.</p>
+  <p class="tip">Look for disagreements. The index making a new high while the orange area makes a lower high is a warning that fewer stocks are taking part. The orange area turning up from below 30% while the index is still falling often marks the end of a sell-off.</p>
+</section>
+
+<section class="entry" id="reads">
+  <h2>The five reads</h2>
+  <p>Every session gets one read from a fixed rule, so past days are judged the same way as today:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Read</th><th>Rule</th><th>What it suggests</th></tr></thead>
+    <tbody>
+      <tr><td><span class="sw" style="background:#1f9d55"></span>Strong</td><td>60%+ above the 50-day average, and more 1-month highs than lows</td><td>Broad participation; breakouts tend to work</td></tr>
+      <tr><td><span class="sw" style="background:#8fd0a8"></span>Improving</td><td>50%+ above, highs at least equal to lows, thrust not negative</td><td>Breadth is building but not yet broad</td></tr>
+      <tr><td><span class="sw" style="background:#b9bcc2"></span>Neutral</td><td>Mixed signals between the two sides</td><td>Be selective</td></tr>
+      <tr><td><span class="sw" style="background:#f4a77f"></span>Deteriorating</td><td>Under 50% above, lows at least equal to highs, thrust not positive</td><td>Participation is fading</td></tr>
+      <tr><td><span class="sw" style="background:#d6452f"></span>Weak</td><td>40% or fewer above, and more 1-month lows than highs</td><td>Most stocks are falling; protect capital</td></tr>
+    </tbody>
+  </table></div>
+  <p class="tip">A read describes risk, not direction. It tells you how kind the market has been to stocks in general, not what tomorrow will bring.</p>
+</section>
+
+<section class="entry" id="ladder">
+  <h2>Fresh highs against fresh lows</h2>
+  <p>Each row shows how many stocks traded past their highest price (green, right) or lowest price (red, left) of a window today, using the intraday high and low: <b>1 month</b> (21 sessions), <b>3 months</b> (63), <b>6 months</b> (126) and <b>52 weeks</b> (252). A stock listed for less than the window, but at least 20 sessions, counts against its high or low since listing. The lower rows count big movers: 4%+ today, and 25%+ or 50%+ over 20 sessions.</p>
+  <p class="tip">Healthy markets show green bars longer than red at every length. Highs on the short windows with lows on the long ones means a bounce inside a downtrend.</p>
+  <h3>Thrust by month</h3>
+  <p>Below the ladder: the average daily thrust for each of the last 12 months, with the month's highest count of stocks up 25%+ (↑) and down 25%+ (↓) on any single day. Months with strong positive thrust tend to start lasting advances.</p>
+</section>
+
+<section class="entry" id="sessions">
+  <h2>The last 125 sessions</h2>
+  <p>About six months of reads as coloured squares, oldest at top left and today at bottom right, in the colours of <a href="#reads">the five reads</a>. The bars under it are the daily thrust: green above the line, red below. Point at any square or bar for its date.</p>
+  <p class="tip">Read the squares like a weather record. A run of red turning grey, then light green, is breadth repairing; a run of green fading to orange is breadth weakening before the index shows it.</p>
+</section>
+
+<section class="entry" id="clusters">
+  <h2>Where fresh highs cluster</h2>
+  <p>Industries ranked by the share of their stocks at a <b>3-month high today</b> (solid orange); the pale part shows the share at a 1-month high. Only industries with at least three stocks are listed. The top 20 show first; <b>Show all</b> lists every industry. Point at a row for the exact counts.</p>
+  <p><b>Download industries CSV</b> saves the table. <b>Copy 3-month highs for TradingView</b> and <b>TradingView file</b> give every stock at a 3-month high, grouped by industry, ready to import (see <a href="#tradingview">TradingView</a>).</p>
+  <p class="tip">Leadership shows up here first. When the same two or three industries stay at the top for several days, look for the strongest stocks inside them in the scanner below.</p>
+</section>
+
+<section class="entry" id="momentum">
+  <h2>Broad momentum (scanner)</h2>
+  <ol>
+    <li>Choose <b>Gain of at least</b> (10% to 100%) and <b>Over the last</b> (5 to 250 sessions). For example, 20% over 20 sessions finds this month's strongest movers.</li>
+    <li>Optionally raise <b>RS at least</b> to keep only long-term leaders, and <b>Turnover</b> to skip thinly traded stocks (in ₹ crore traded per day).</li>
+    <li>The left column ranks every industry by the share of its stocks that pass. Click an industry to list only its stocks; click <b>All industries</b> to go back.</li>
+    <li>The table on the right lists the stocks, strongest first. Click a symbol to open its chart in TradingView.</li>
+  </ol>
+  <p>Export with <b>Download CSV</b>, <b>Copy for TradingView</b>, <b>Copy by industry</b>, <b>TradingView file</b> or <b>By-industry file</b>.</p>
+</section>
+
+<section class="entry" id="highs">
+  <h2>52-week highs</h2>
+  <p>Choose what to list under <b>Show</b>:</p>
+  <ul>
+    <li><b>New 52-week / 6-month / 1-month highs today:</b> stocks whose intraday high today beat their high of that window.</li>
+    <li><b>Within a % of the 52-week high:</b> stocks close to their high; drag the slider from 0.5% to 30%. Around 5% finds stocks setting up just under a breakout level.</li>
+  </ul>
+  <p>Filter by industry if you like. The table shows how far each stock is below its high (<b>Off high</b>), its RS rating and its 20-day change.</p>
+</section>
+
+<section class="entry" id="rs">
+  <h2>RS rating</h2>
+  <p>Relative strength from <b>1 to 99</b>: how a stock's past year compares with every other stock in the list. It weights the latest three months double (40% of the score, then 20% each for the three quarters before), so a stock that is strong now ranks above one that was strong a year ago. An RS of 90 means the stock beat 90% of the list.</p>
+  <p>Set <b>RS at least</b> (80 is a common cut-off for leaders), pick an industry, or type a symbol or company name in <b>Find</b>. Stocks listed for less than a year have no rating.</p>
+  <p class="tip">Ratings here are calculated independently and will differ by a few points from MarketSmith or other services.</p>
+</section>
+
+<section class="entry" id="log">
+  <h2>Day by day</h2>
+  <p>Every session in the period chosen above the chart, newest first: the read, share above the 50-day average, highs and lows for each window, 4% movers, thrust and advancers against decliners. The latest 15 show first; <b>Show all</b> lists the full period. <b>Download CSV</b> or <b>Copy as CSV</b> takes the whole period into Excel or Google Sheets.</p>
+</section>
+
+<section class="entry" id="sizer">
+  <h2>Position sizer</h2>
+  <p>Works out how many shares to trade so that being stopped out costs only what you decided to risk. Nothing you type leaves your browser.</p>
+  <ol>
+    <li>Choose <b>Long</b> or <b>Short</b>.</li>
+    <li>Enter the <b>entry price</b>, then the stop either as a <b>%</b> or a <b>price</b>; the other fills in. The quick buttons set a 1, 2, 3 or 5% stop.</li>
+    <li>Enter your <b>account size</b>, the <b>risk per trade</b> as a % of the account, and the most <b>capital per trade</b> you allow in one position.</li>
+  </ol>
+  <h3>Worked example</h3>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><td>Account ₹10,00,000, risk 0.5% per trade</td><td class="n">risk budget ₹5,000</td></tr>
+      <tr><td>Long at ₹1,250, stop at ₹1,190</td><td class="n">risk per share ₹60 (4.8%)</td></tr>
+      <tr><td>₹5,000 ÷ ₹60, rounded down</td><td class="n"><b>83 shares</b></td></tr>
+      <tr><td>Capital cap 20% = ₹2,00,000 ÷ ₹1,250</td><td class="n">160 shares, so the risk budget decides</td></tr>
+      <tr><td>Position value 83 × ₹1,250</td><td class="n">₹1,03,750 (10.4% of account)</td></tr>
+      <tr><td>Loss if stopped 83 × ₹60</td><td class="n">₹4,980</td></tr>
+      <tr><td>2R target: entry + 2 × risk per share</td><td class="n">₹1,370</td></tr>
+    </tbody>
+  </table></div>
+  <p class="tip">With a very tight stop the risk budget alone can call for a huge position. The capital cap stops that; the result says which of the two limits set the share count.</p>
+</section>
+
+<section class="entry" id="tradingview">
+  <h2>Getting lists into TradingView</h2>
+  <h3>From a file (most reliable)</h3>
+  <ol>
+    <li>Click <b>TradingView file</b> (or <b>By-industry file</b>) under any list. A <code>.txt</code> file downloads.</li>
+    <li>In TradingView, open the <b>Watchlist</b> panel on the right, click the watchlist name at the top, and choose <b>Import list…</b></li>
+    <li>Pick the downloaded file. It opens as a new watchlist; by-industry files arrive with a section for each industry.</li>
+  </ol>
+  <h3>By copying</h3>
+  <p><b>Copy for TradingView</b> puts the symbols on your clipboard as <code>NSE:SYMBOL,NSE:SYMBOL,…</code>. Paste it into a text file saved as <code>.txt</code> and import as above, or paste into any note for later.</p>
+  <p>Any stock symbol on the dashboard is also a link that opens its TradingView chart in a new tab.</p>
+</section>
+
+<section class="entry" id="data">
+  <h2>About the data</h2>
+  <dl class="kv">
+    <dt>Stocks counted</dt><dd>Breadth counts about 1,000 NSE stocks trading ₹5 crore or more a day (median over 50 sessions). Lists and RS ratings cover about 1,280 stocks trading ₹2 crore or more. The exact numbers move a little each day and are shown at the bottom of the dashboard.</dd>
+    <dt>Prices</dt><dd>Daily prices from Yahoo Finance, adjusted for splits and bonuses. Demergers and splits that Yahoo misses are detected from one-day falls of 35% or more, which NSE's price bands make almost impossible in normal trading, and the earlier prices are scaled to match. Obvious bad prices that reverse the next day are dropped.</dd>
+    <dt>Indices</dt><dd>From NSE's own end-of-day index file.</dd>
+    <dt>Industries</dt><dd>Yahoo's industry for each stock, renamed to the groups Indian traders use (Pharmaceuticals, Software Services, NBFC, PSU and Private Banks and so on).</dd>
+    <dt>History</dt><dd>Up to five years, worked out from today's list of liquid stocks. Stocks that have since been delisted or become illiquid are missing from older counts, so past readings lean slightly stronger than they were at the time.</dd>
+  </dl>
+  <p class="tip">This is market information, not investment advice. Breadth helps judge risk, not direction; check every idea on the chart before acting on it.</p>
+</section>
+
+<p><a class="btn" href="./">Open the dashboard</a></p>
+</div></main>
+
+<footer class="band"><div class="wrap"><p>NSE Breadth Gauge · guide</p></div></footer>
+</body>
+</html>
