@@ -206,32 +206,48 @@ CANTABIL,Apparel Manufacturing
 CAPACITE,Engineering & Construction
 CAPILLARY,Software - Application
 CAPLIPOINT,Drug Manufacturers - Specialty & Generic
+CARBORUNIV,Tools & Accessories
+CARERATING,Financial Data & Stock Exchanges
+CARRARO,Auto Parts
+CARTRADE,Auto & Truck Dealerships
 CARYSIL,"Furnishings, Fixtures & Appliances"
 CASTROLIND,Oil & Gas Refining & Marketing
+CCAVENUE,Software - Infrastructure
 CCL,Packaged Foods
 CDSL,Capital Markets
 CEATLTD,Auto Parts
+CEIGALL,Engineering & Construction
 CEINSYS,Engineering & Construction
 CELLO,"Furnishings, Fixtures & Appliances"
+CEMPRO,Engineering & Construction
+CENTRALBK,Banks - Regional
+CENTUM,Electronic Components
 CENTURYPLY,Lumber & Wood Production
 CERA,Building Products & Equipment
 CESC,Utilities - Regulated Electric
+CGCL,Credit Services
+CGPOWER,Electrical Equipment & Parts
 CHALET,Lodging
 CHAMBLFERT,Agricultural Inputs
+CHEMPLASTS,Chemicals
 CHENNPETRO,Oil & Gas Refining & Marketing
 CHOICEIN,Capital Markets
 CHOLAFIN,Credit Services
 CHOLAHLDNG,Credit Services
 CIEINDIA,Auto Parts
 CIPLA,Drug Manufacturers - Specialty & Generic
+CLEAN,Specialty Chemicals
 CLEANMAX,Utilities - Renewable
 CMLL,Thermal Coal
 CMPDI,Other Industrial Metals & Mining
 CMRGREEN,Aluminum
+CMSINFO,Specialty Business Services
+COALINDIA,Thermal Coal
 COCHINSHIP,Aerospace & Defense
 COCKERILL,Metal Fabrication
 COFORGE,Information Technology Services
 COHANCE,Drug Manufacturers - Specialty & Generic
+COLPAL,Household & Personal Products
 COMSYN,Packaging & Containers
 CONCOR,Railroads
 CONCORDBIO,Biotechnology
@@ -240,9 +256,11 @@ CORDELIA,Marine Shipping
 COROMANDEL,Agricultural Inputs
 CORONA,Drug Manufacturers - General
 COSMOFIRST,Packaging & Containers
+CPPLUS,Building Products & Equipment
 CRAFTSMAN,Auto Parts
 CRAMC,Asset Management
 CREDITACC,Credit Services
+CRISIL,Financial Data & Stock Exchanges
 CRIZAC,Education & Training Services
 CROMPTON,"Furnishings, Fixtures & Appliances"
 CRYSTALCP,Agricultural Inputs
@@ -250,13 +268,16 @@ CSBBANK,Banks - Regional
 CUB,Banks - Regional
 CUMMINSIND,Specialty Industrial Machinery
 CUPID,Household & Personal Products
+CYIENT,Conglomerates
 CYIENTDLM,Aerospace & Defense
 DABUR,Household & Personal Products
 DALBHARAT,Building Materials
 DALMIASUG,Confectioners
+DAMCAPITAL,Capital Markets
 DATAMATICS,Information Technology Services
 DATAPATTNS,Aerospace & Defense
 DBL,Engineering & Construction
+DBOL,Farm Products
 DBREALTY,Real Estate - Development
 DCAL,Biotechnology
 DCBBANK,Banks - Regional
@@ -267,21 +288,27 @@ DECNGOLD,Gold
 DEEDEV,Metal Fabrication
 DEEPA,Luxury Goods
 DEEPAKFERT,Chemicals
+DEEPAKNTR,Chemicals
 DEEPINDS,Oil & Gas E&P
 DELHIVERY,Integrated Freight & Logistics
 DELTACORP,Resorts & Casinos
 DEVYANI,Restaurants
 DHAMPURSUG,Confectioners
 DHANBANK,Banks - Regional
+DHANUKA,Agricultural Inputs
 DHOOTTRANS,Auto Parts
+DIACABS,Specialty Industrial Machinery
 DIFFNKG,Specialty Industrial Machinery
+DIVGIITTS,Auto Parts
 DIVISLAB,Drug Manufacturers - Specialty & Generic
 DIXON,Consumer Electronics
+DLF,Real Estate - Development
 DMART,Discount Stores
 DMCC,Chemicals
 DODLA,Food Distribution
 DOMS,Business Equipment & Supplies
 DREDGECORP,Engineering & Construction
+DRREDDY,Drug Manufacturers - Specialty & Generic
 DSSL,Information Technology Services
 DWARKESH,Confectioners
 DYCL,Electrical Equipment & Parts
@@ -569,6 +596,7 @@ JKCEMENT,Building Materials
 JKIL,Engineering & Construction
 JKLAKSHMI,Building Materials
 JKPAPER,Paper & Paper Products
+JKSHAH,Education & Training Services
 JKTYRE,Auto Parts
 JLHL,Medical Care Facilities
 JMFINANCIL,Capital Markets
@@ -1018,6 +1046,10 @@ SHILCTECH,Electrical Equipment & Parts
 SHILPAMED,Drug Manufacturers - Specialty & Generic
 SHINDL,Farm Products
 SHIPROCKET,Software - Application
+SHK,Specialty Chemicals
+SHREECEM,Building Materials
+SHREEJISPG,Marine Shipping
+SHREEPUSHK,Specialty Chemicals
 SHRINGARMS,Luxury Goods
 SHRIPISTON,Auto Parts
 SHRIRAMFIN,Credit Services
