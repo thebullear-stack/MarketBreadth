@@ -1,8 +1,12 @@
 """Build market-breadth data for NSE stocks and write JSON files for the static site.
 
-Universe : Nifty Total Market index constituents (about 750 stocks, with NSE industry labels).
+Universe : every EQ-series stock on NSE, kept if it trades enough (median daily turnover
+           over the last 50 sessions). Two cut-offs: a tighter one for the breadth counts,
+           a looser one for RS ratings and the stock lists.
 Prices   : Yahoo Finance daily bars, split/bonus adjusted.
-Output   : site/data/breadth.json  (one row per session)
+Industry : Yahoo's detailed industry (cached in industries.csv), falling back to NSE's sector.
+Indices  : NSE's daily all-indices close file (Nifty 50, Midcap 100, Smallcap 100, India VIX).
+Output   : site/data/breadth.json  (one row per session, about 5 years)
            site/data/stocks.json   (one row per stock, latest session)
 
 Run:  python build.py
@@ -13,7 +17,7 @@ import io
 import json
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -23,44 +27,134 @@ import yfinance as yf
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "site" / "data"
-CACHE = ROOT / "cache"
+UNIVERSE_CACHE = ROOT / "universe.csv"      # fallback if NSE refuses the download
+INDUSTRY_CACHE = ROOT / "industries.csv"    # symbol -> Yahoo industry, filled in over time
 
-NSE_LISTS = [
-    "https://nsearchives.nseindia.com/content/indices/ind_niftytotalmarket_list.csv",
-]
+NSE = "https://nsearchives.nseindia.com"
+EQUITY_LIST = f"{NSE}/content/equities/EQUITY_L.csv"
+SECTOR_LIST = f"{NSE}/content/indices/ind_niftytotalmarket_list.csv"
+INDEX_CLOSE = f"{NSE}/content/indices/ind_close_all_{{d}}.csv"        # d = DDMMYYYY
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                          "(KHTML, like Gecko) Chrome/120 Safari/537.36"}
 
-HISTORY = "3y"          # enough for 252-day lookbacks across a 1-year chart
-SHOW_DAYS = 260         # sessions written to breadth.json
-BATCH = 100             # tickers per Yahoo request
-LOOKBACKS = [5, 10, 20, 40, 60, 120, 250]   # return windows offered by the momentum scanner
+HISTORY = "7y"            # 5 years shown + 1 year of lookback for 52-week highs
+SHOW_DAYS = 1250          # sessions written to breadth.json (about 5 years)
+BATCH = 100               # tickers per Yahoo request
+BREADTH_MIN_CR = 5.0      # median daily turnover (Rs crore) to count in breadth  -> ~1,000 stocks
+LIST_MIN_CR = 2.0         # ... to get an RS rating and appear in the lists       -> ~1,280 stocks
+MIN_PRICE = 20.0
+INDUSTRY_FETCH_LIMIT = 2000   # Yahoo industry lookups per run (new symbols only)
+LOOKBACKS = [5, 10, 20, 30, 60, 90, 125, 180, 250]
+THRESHOLDS = [10, 15, 20, 25, 30, 40, 50, 75, 100]
+INDICES = {"Nifty 50": "nifty", "NIFTY Midcap 100": "midcap",
+           "NIFTY Smallcap 100": "smallcap", "India VIX": "vix"}
 
 
-# --------------------------------------------------------------------------- data
+def get(url: str, tries: int = 4) -> requests.Response:
+    for attempt in range(tries):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=30)
+            if r.status_code == 404:
+                return r
+            r.raise_for_status()
+            return r
+        except Exception as e:  # NSE occasionally throttles
+            print(f"  retry {attempt + 1} for {url}: {e}")
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"Could not download {url}")
+
+
+# --------------------------------------------------------------------------- universe
 
 def get_universe() -> pd.DataFrame:
-    frames = []
-    for url in NSE_LISTS:
-        for attempt in range(4):
-            try:
-                r = requests.get(url, headers=HEADERS, timeout=30)
-                r.raise_for_status()
-                frames.append(pd.read_csv(io.StringIO(r.text)))
-                break
-            except Exception as e:  # NSE occasionally throttles
-                print(f"  retry {attempt + 1} for {url}: {e}")
-                time.sleep(3 * (attempt + 1))
-        else:
-            raise SystemExit(f"Could not download {url}")
-    u = pd.concat(frames).drop_duplicates("Symbol")
-    u = u[(u["Series"] == "EQ") & ~u["Symbol"].str.startswith("DUMMY")].rename(columns={"Company Name": "name", "Industry": "industry",
-                                               "Symbol": "symbol"})
-    return u[["symbol", "name", "industry"]].reset_index(drop=True)
+    try:
+        eq = pd.read_csv(io.StringIO(get(EQUITY_LIST).text))
+        eq.columns = [c.strip() for c in eq.columns]
+        eq = eq[(eq["SERIES"].str.strip() == "EQ") & ~eq["SYMBOL"].str.startswith("DUMMY")]
+        uni = pd.DataFrame({"symbol": eq["SYMBOL"].str.strip(),
+                            "name": eq["NAME OF COMPANY"].str.strip()})
+        try:
+            sec = pd.read_csv(io.StringIO(get(SECTOR_LIST).text))
+            uni = uni.merge(sec[["Symbol", "Industry"]].rename(
+                columns={"Symbol": "symbol", "Industry": "sector"}), on="symbol", how="left")
+        except Exception as e:
+            print(f"  sector list unavailable: {e}")
+            uni["sector"] = None
+        uni.to_csv(UNIVERSE_CACHE, index=False)
+    except Exception as e:
+        print(f"  NSE list unavailable ({e}); using {UNIVERSE_CACHE.name}")
+        uni = pd.read_csv(UNIVERSE_CACHE)
+    return uni.drop_duplicates("symbol").reset_index(drop=True)
 
+
+def yahoo_industry(symbol: str) -> str | None:
+    """Industry from Yahoo's search service. None means the request failed (try again later)."""
+    try:
+        r = requests.get("https://query2.finance.yahoo.com/v1/finance/search",
+                         params={"q": symbol + ".NS", "quotesCount": 3, "newsCount": 0},
+                         headers=HEADERS, timeout=20)
+        if r.status_code != 200:
+            return None
+        for q in r.json().get("quotes") or []:
+            if q.get("symbol") == symbol + ".NS":
+                ind = q.get("industryDisp") or q.get("industry") or ""
+                return ind.replace("—", " - ").replace("–", " - ").strip()
+        return ""          # Yahoo knows no industry for it: remember that, do not ask again
+    except Exception:
+        return None
+
+
+def get_industries(symbols: list[str], fallback: pd.Series) -> pd.Series:
+    """Yahoo industry per symbol, cached in industries.csv so each symbol is looked up once."""
+    cache = (pd.read_csv(INDUSTRY_CACHE, dtype=str, keep_default_na=False).set_index("symbol")["industry"]
+             if INDUSTRY_CACHE.exists() else pd.Series(dtype=str))
+    todo = [s for s in symbols if s not in cache.index][:INDUSTRY_FETCH_LIMIT]
+    if todo:
+        print(f"  looking up {len(todo)} industries on Yahoo")
+    new, fails = {}, 0
+
+    def save():
+        out = pd.concat([cache, pd.Series(new, dtype=str)])
+        out = out[~out.index.duplicated(keep="last")].sort_index()
+        out.rename_axis("symbol").rename("industry").reset_index().to_csv(INDUSTRY_CACHE, index=False)
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:      # 4 lookups at a time
+        for start in range(0, len(todo), 40):
+            chunk = todo[start:start + 40]
+            for s, ind in zip(chunk, pool.map(yahoo_industry, chunk)):
+                if ind is None:
+                    fails += 1
+                else:
+                    fails, new[s] = 0, ind
+            if fails >= 15:
+                print("  Yahoo is refusing lookups; the rest will be tried on the next run")
+                break
+            done = min(start + 40, len(todo))
+            if done % 200 == 0 or done == len(todo):
+                print(f"    {done}/{len(todo)}")
+                save()
+    if new:
+        save()
+        cache = pd.concat([cache, pd.Series(new, dtype=str)])
+    ind = cache[~cache.index.duplicated(keep="last")].reindex(symbols).replace("", np.nan)
+    return ind.fillna(fallback.reindex(symbols)).fillna("Other")
+
+
+# --------------------------------------------------------------------------- prices
 
 def get_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
-    """Return {'close','high','low','volume'} wide frames indexed by date, columns = NSE symbol."""
+    cache = ROOT / "cache" / f"prices-{datetime.now():%Y%m%d}.pkl"
+    if cache.exists():
+        print(f"  using today's cached prices ({cache.name})")
+        return pd.read_pickle(cache)
+    out = _download_prices(symbols)
+    cache.parent.mkdir(exist_ok=True)
+    pd.to_pickle(out, cache)
+    return out
+
+
+def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
     parts: dict[str, list[pd.DataFrame]] = {k: [] for k in ("Close", "High", "Low", "Volume")}
     tickers = [s + ".NS" for s in symbols]
     for i in range(0, len(tickers), BATCH):
@@ -77,24 +171,65 @@ def get_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
             continue
         for k in parts:
             parts[k].append(df[k])
-        print(f"  prices {min(i + BATCH, len(tickers))}/{len(tickers)}")
+        if (i // BATCH) % 5 == 4 or i + BATCH >= len(tickers):
+            print(f"  prices {min(i + BATCH, len(tickers))}/{len(tickers)}")
     out = {}
     for k, frames in parts.items():
         w = pd.concat(frames, axis=1)
         w.columns = [c.removesuffix(".NS") for c in w.columns]
+        w = w.loc[:, ~w.columns.duplicated()]
         w.index = pd.to_datetime(w.index).tz_localize(None).normalize()
         out[k.lower()] = w.sort_index()
-    # drop sessions where almost nothing traded (holidays that Yahoo sometimes emits)
-    valid = out["close"].notna().mean(axis=1) > 0.5
-    return {k: v.loc[valid] for k, v in out.items()}
+    valid = out["close"].notna().sum(axis=1) > 0.5 * out["close"].iloc[-60:].notna().sum(axis=1).median()
+    out = {k: v.loc[valid] for k, v in out.items()}
+    keep = out["close"].columns[out["close"].notna().any()]
+    return {k: v[keep] for k, v in out.items()}
+
+
+def liquid(p: dict[str, pd.DataFrame], min_cr: float) -> list[str]:
+    c, v = p["close"], p["volume"]
+    turnover = (c * v).iloc[-50:].median() / 1e7
+    last = c.ffill().iloc[-1]
+    recent = c.iloc[-5:].notna().any()
+    ok = (turnover >= min_cr) & (last >= MIN_PRICE) & recent
+    return ok[ok].index.tolist()
+
+
+# --------------------------------------------------------------------------- indices
+
+def get_indices(as_of: pd.Timestamp) -> dict:
+    out: dict = {"date": None}
+    for back in range(7):
+        d = as_of - timedelta(days=back)
+        r = get(INDEX_CLOSE.format(d=d.strftime("%d%m%Y")), tries=2)
+        if r.status_code == 200 and r.text.startswith("Index Name"):
+            t = pd.read_csv(io.StringIO(r.text))
+            for name, key in INDICES.items():
+                row = t[t["Index Name"].str.strip().str.lower() == name.lower()]
+                if len(row):
+                    out[key] = {"close": float(row["Closing Index Value"].iloc[0]),
+                                "chg": round(float(row["Change(%)"].iloc[0]), 2)}
+            out["date"] = d.strftime("%Y-%m-%d")
+            break
+    try:
+        n = yf.download("^NSEI", period="2y", progress=False, auto_adjust=True)
+        c = n["Close"].iloc[:, 0].dropna(); h = n["High"].iloc[:, 0].dropna()
+        out["niftyVs50"] = round(100 * (c.iloc[-1] / c.rolling(50).mean().iloc[-1] - 1), 1)
+        out["niftyFromHigh"] = round(100 * (c.iloc[-1] / h.iloc[-252:].max() - 1), 1)
+        if "nifty" not in out:
+            out["nifty"] = {"close": round(float(c.iloc[-1]), 2),
+                            "chg": round(100 * (c.iloc[-1] / c.iloc[-2] - 1), 2)}
+    except Exception as e:
+        print(f"  Nifty history unavailable: {e}")
+    return out
 
 
 # --------------------------------------------------------------------------- metrics
 
 def market_read(pct50: float, net1m: int, thrust: int) -> str:
     """Plain rule, kept simple so you can tune it.
-    Strong : most stocks above their 50-day average and more 1-month highs than lows.
-    Weak   : most stocks below their 50-day average and more 1-month lows than highs.
+    Strong : 60%+ of stocks above their 50-day average and more 1-month highs than lows.
+    Weak   : 40% or fewer above and more 1-month lows than highs.
     """
     if pct50 >= 60 and net1m > 0:
         return "Strong"
@@ -111,9 +246,9 @@ def build_breadth(p: dict[str, pd.DataFrame]) -> pd.DataFrame:
     c, h, l = p["close"], p["high"], p["low"]
     alive = c.notna()
     sma50 = c.rolling(50, min_periods=50).mean()
-    has50 = sma50.notna()
+    sma200 = c.rolling(200, min_periods=200).mean()
 
-    def new_high(n):  # today's high is the highest high of the last n sessions (incl. today)
+    def new_high(n):  # today's intraday high is the highest high of the last n sessions
         hh = h.rolling(n, min_periods=n).max()
         return ((h >= hh) & hh.notna()).sum(axis=1)
 
@@ -121,24 +256,26 @@ def build_breadth(p: dict[str, pd.DataFrame]) -> pd.DataFrame:
         ll = l.rolling(n, min_periods=n).min()
         return ((l <= ll) & ll.notna()).sum(axis=1)
 
+    r1 = c / c.shift(1) - 1
     r20 = c / c.shift(20) - 1
     b = pd.DataFrame({
         "stocks": alive.sum(axis=1),
-        "above50": (c > sma50).sum(axis=1),
-        "with50": has50.sum(axis=1),
+        "above50": (c > sma50).sum(axis=1), "with50": sma50.notna().sum(axis=1),
+        "above200": (c > sma200).sum(axis=1), "with200": sma200.notna().sum(axis=1),
         "nh1m": new_high(21), "nl1m": new_low(21),
+        "nh3m": new_high(63), "nl3m": new_low(63),
         "nh6m": new_high(126), "nl6m": new_low(126),
         "nh52": new_high(252), "nl52": new_low(252),
-        "up25": (r20 >= 0.25).sum(axis=1),
-        "dn25": (r20 <= -0.25).sum(axis=1),
-        "adv": (c > c.shift(1)).sum(axis=1),
-        "dec": (c < c.shift(1)).sum(axis=1),
+        "up4": (r1 >= 0.04).sum(axis=1), "dn4": (r1 <= -0.04).sum(axis=1),
+        "up25": (r20 >= 0.25).sum(axis=1), "dn25": (r20 <= -0.25).sum(axis=1),
+        "up50": (r20 >= 0.50).sum(axis=1), "dn50": (r20 <= -0.50).sum(axis=1),
+        "adv": (r1 > 0).sum(axis=1), "dec": (r1 < 0).sum(axis=1),
     })
     b["pct50"] = (100 * b["above50"] / b["with50"].replace(0, np.nan)).round(1)
+    b["pct200"] = (100 * b["above200"] / b["with200"].replace(0, np.nan)).round(1)
     b["thrust"] = b["up25"] - b["dn25"]
-    # equal-weight index of the universe, rebased to 100, for the chart
-    ret = c.pct_change(fill_method=None).clip(-0.5, 0.5).mean(axis=1).fillna(0)
-    b["ew"] = (100 * (1 + ret).cumprod()).round(2)
+    ret = r1.clip(-0.5, 0.5).mean(axis=1).fillna(0)
+    b["ew"] = (1 + ret).cumprod()
     b = b.iloc[-SHOW_DAYS:].copy()
     b["ew"] = (100 * b["ew"] / b["ew"].iloc[0]).round(2)
     b["read"] = [market_read(r.pct50, r.nh1m - r.nl1m, r.thrust) for r in b.itertuples()]
@@ -146,19 +283,19 @@ def build_breadth(p: dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 
 def rs_rating(c: pd.DataFrame) -> pd.Series:
-    """IBD-style relative strength: 12-month return with the latest quarter counted double,
-    ranked 1-99 across the universe."""
-    last = c.ffill().iloc[-1]
+    """12-month return with the latest quarter counted double, ranked 1-99 across the list."""
+    f = c.ffill()
+    last = f.iloc[-1]
 
     def ret(n):
-        return last / c.ffill().iloc[-n - 1] - 1 if len(c) > n else pd.Series(np.nan, index=c.columns)
+        return last / f.iloc[-n - 1] - 1 if len(f) > n else pd.Series(np.nan, index=c.columns)
 
-    score = 0.4 * ret(63) + 0.2 * ret(126) + 0.2 * ret(189) + 0.2 * ret(252)
-    pct = score.rank(pct=True)
-    return (pct * 98 + 1).round().where(score.notna())
+    # stocks without a full year of history are not rated
+    score = (0.4 * ret(63) + 0.2 * ret(126) + 0.2 * ret(189) + 0.2 * ret(252)).where(c.iloc[-253:].notna().iloc[0])
+    return (score.rank(pct=True) * 98 + 1).round().where(score.notna())
 
 
-def build_stocks(p: dict[str, pd.DataFrame], uni: pd.DataFrame) -> pd.DataFrame:
+def build_stocks(p: dict[str, pd.DataFrame], uni: pd.DataFrame, in_breadth: set[str]) -> pd.DataFrame:
     c = p["close"].ffill()
     h, l, v = p["high"], p["low"], p["volume"]
     last = c.iloc[-1]
@@ -166,55 +303,48 @@ def build_stocks(p: dict[str, pd.DataFrame], uni: pd.DataFrame) -> pd.DataFrame:
     s["close"] = last.round(2)
     s["chg"] = (100 * (last / c.iloc[-2] - 1)).round(2)
     for n in LOOKBACKS:
-        s[f"r{n}"] = (100 * (last / c.iloc[-n - 1] - 1)).round(1) if len(c) > n else np.nan
-    sma50 = c.rolling(50).mean().iloc[-1]
-    sma200 = c.rolling(200).mean().iloc[-1]
-    s["above50"] = last > sma50
-    s["above200"] = last > sma200
+        s[f"r{n}"] = (100 * (last / c.iloc[-n - 1] - 1)).round(1)
+    s["above50"] = last > c.rolling(50).mean().iloc[-1]
+    s["above200"] = last > c.rolling(200).mean().iloc[-1]
     hi52 = h.iloc[-252:].max()
-    lo52 = l.iloc[-252:].min()
     s["hi52"] = hi52.round(2)
-    s["offHigh"] = (100 * (1 - last / hi52)).round(2)          # % below 52-week high
-    s["offLow"] = (100 * (last / lo52 - 1)).round(1)            # % above 52-week low
-    s["at3m"] = h.iloc[-1] >= h.iloc[-63:].max()
-    s["at1m"] = h.iloc[-1] >= h.iloc[-21:].max()
-    s["turnoverCr"] = ((c * v).iloc[-20:].mean() / 1e7).round(1)   # avg daily value, Rs crore
+    s["offHigh"] = (100 * (1 - last / hi52)).round(2)
+    today_h = h.iloc[-1]
+    for n, k in ((21, "at1m"), (63, "at3m"), (126, "at6m"), (252, "at52")):
+        s[k] = (today_h >= h.iloc[-n:].max()) & today_h.notna()
+    s["turnoverCr"] = ((c * v).iloc[-20:].mean() / 1e7).round(1)
     s["rs"] = rs_rating(p["close"])
-    s = s.join(uni.set_index("symbol"), how="inner")
-    s = s[s["close"].notna()]
+    s["breadth"] = s.index.isin(list(in_breadth))
+    s = s.join(uni.set_index("symbol")[["name", "industry", "sector"]], how="inner")
     s.index.name = "symbol"
-    return s.reset_index()
+    return s[s["close"].notna()].reset_index()
 
 
 def build_industries(st: pd.DataFrame) -> pd.DataFrame:
     g = st.groupby("industry")
     ind = pd.DataFrame({
-        "stocks": g.size(),
-        "at3m": g["at3m"].sum(),
-        "at1m": g["at1m"].sum(),
-        "above50": g["above50"].sum(),
-        "medR20": g["r20"].median().round(1),
-        "medRs": g["rs"].median().round(0),
+        "stocks": g.size(), "at1m": g["at1m"].sum(), "at3m": g["at3m"].sum(),
+        "at6m": g["at6m"].sum(), "above50": g["above50"].sum(),
+        "medR20": g["r20"].median().round(1), "medRs": g["rs"].median().round(0),
     })
-    ind["pct3m"] = (100 * ind["at3m"] / ind["stocks"]).round(1)
-    ind["pct1m"] = (100 * ind["at1m"] / ind["stocks"]).round(1)
-    ind["pct50"] = (100 * ind["above50"] / ind["stocks"]).round(1)
-    return ind.sort_values(["pct3m", "pct1m"], ascending=False).reset_index()
+    ind = ind[ind["stocks"] >= 3]
+    for k in ("at1m", "at3m", "at6m", "above50"):
+        ind["pct" + k.removeprefix("at").removeprefix("above")] = (100 * ind[k] / ind["stocks"]).round(1)
+    return ind.sort_values(["pct3m", "pct1m", "stocks"], ascending=False).reset_index()
 
 
 # --------------------------------------------------------------------------- output
 
 def to_records(df: pd.DataFrame) -> list[dict]:
-    df = df.replace({np.nan: None})
-    recs = df.to_dict(orient="records")
+    recs = df.astype(object).where(df.notna(), None).to_dict(orient="records")
     for r in recs:
         for k, val in r.items():
-            if isinstance(val, (np.bool_,)):
+            if isinstance(val, np.bool_):
                 r[k] = bool(val)
             elif isinstance(val, np.integer):
                 r[k] = int(val)
             elif isinstance(val, np.floating):
-                r[k] = None if np.isnan(val) else float(val)
+                r[k] = float(val)
     return recs
 
 
@@ -222,33 +352,47 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     print("Universe...")
     uni = get_universe()
-    print(f"  {len(uni)} stocks")
+    print(f"  {len(uni)} EQ-series stocks listed")
     print("Prices...")
     p = get_prices(uni["symbol"].tolist())
-    print(f"  {p['close'].shape[1]} stocks x {p['close'].shape[0]} sessions, "
+    print(f"  {p['close'].shape[1]} with prices x {p['close'].shape[0]} sessions, "
           f"last {p['close'].index[-1].date()}")
 
-    breadth = build_breadth(p)
-    stocks = build_stocks(p, uni)
+    list_syms = liquid(p, LIST_MIN_CR)
+    breadth_syms = liquid(p, BREADTH_MIN_CR)
+    print(f"  liquid: {len(breadth_syms)} for breadth, {len(list_syms)} for RS and lists")
+
+    print("Industries...")
+    fallback = uni.set_index("symbol")["sector"]
+    uni = uni.set_index("symbol").assign(industry=get_industries(list_syms, fallback)).reset_index()
+
+    breadth = build_breadth({k: v[breadth_syms] for k, v in p.items()})
+    stocks = build_stocks({k: v[list_syms] for k, v in p.items()}, uni, set(breadth_syms))
     inds = build_industries(stocks)
 
-    breadth_out = breadth.reset_index().rename(columns={"index": "date", "Date": "date"})
-    breadth_out["date"] = breadth_out["date"].dt.strftime("%Y-%m-%d")
+    as_of = p["close"].index[-1]
+    print("Indices...")
+    idx = get_indices(as_of)
+
+    bo = breadth.reset_index().rename(columns={"index": "date", "Date": "date"})
+    bo["date"] = bo["date"].dt.strftime("%Y-%m-%d")
     meta = {
-        "asOf": breadth_out["date"].iloc[-1],
+        "asOf": bo["date"].iloc[-1],
         "built": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "universe": "Nifty Total Market constituents (NSE, EQ series)",
-        "stocks": int(len(stocks)),
-        "lookbacks": LOOKBACKS,
+        "breadthStocks": len(breadth_syms), "listStocks": int(len(stocks)),
+        "rated": int(stocks["rs"].notna().sum()),
+        "breadthMinCr": BREADTH_MIN_CR, "listMinCr": LIST_MIN_CR,
+        "lookbacks": LOOKBACKS, "thresholds": THRESHOLDS,
     }
     (OUT / "breadth.json").write_text(json.dumps(
-        {"meta": meta, "days": to_records(breadth_out)}, separators=(",", ":")))
+        {"meta": meta, "indices": idx, "days": to_records(bo)}, separators=(",", ":")))
     (OUT / "stocks.json").write_text(json.dumps(
         {"meta": meta, "stocks": to_records(stocks), "industries": to_records(inds)},
         separators=(",", ":")))
-    last = breadth_out.iloc[-1]
-    print(f"Done. {meta['asOf']}: {last['read']}, {last['pct50']}% above 50-day, "
-          f"1M highs {last['nh1m']} / lows {last['nl1m']}, thrust {last['thrust']}")
+    L = bo.iloc[-1]
+    print(f"Done. {meta['asOf']}: {L['read']}, {L['pct50']}% above 50-day, 1M highs {L['nh1m']} / "
+          f"lows {L['nl1m']}, up/down 4% {L['up4']}/{L['dn4']}; {len(inds)} industries; "
+          f"Nifty {idx.get('nifty')}")
 
 
 if __name__ == "__main__":
