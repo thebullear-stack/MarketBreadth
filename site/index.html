@@ -59,6 +59,10 @@ svg text{font:13px Geist,system-ui,sans-serif;fill:var(--mute);paint-order:strok
 .thr{display:flex;align-items:center;gap:2px;flex:1;min-height:120px;margin-top:14px;position:relative}
 .thr div{flex:1;position:relative;height:100%}
 .thr i{position:absolute;left:0;right:0;display:block}
+.h3{font-size:17px;font-weight:600;margin:22px 0 2px}
+.mrow{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3.4em 6.5em;gap:10px;align-items:center;font-size:14px}
+.mrow b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.mrow span:last-child{text-align:right;color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dbar{height:14px;position:relative;background:color-mix(in srgb,var(--ink) 8%,transparent);border-radius:2px}.dbar i{position:absolute;top:0;bottom:0;border-radius:2px}.dbar:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;border-left:1px solid var(--mute)}
 .axisNote{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
 .rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:14px}
@@ -122,6 +126,9 @@ footer p{max-width:80ch}
     <div class="cells" id="cells"></div>
     <div class="thr" id="thr"></div>
     <div class="axisNote" id="thrNote"></div>
+    <h3 class="h3">Thrust by month</h3>
+    <p class="small" style="margin:0 0 8px">Average daily thrust in each month, with the month's most stocks up 25%+ and down 25%+ on any one day.</p>
+    <div class="rows" id="mthr"></div>
   </div>
   <div class="panel">
     <h2 id="hInd">Industries at fresh highs</h2>
@@ -141,7 +148,7 @@ footer p{max-width:80ch}
     <label>Turnover ≥ ₹ cr/day<input id="sTo" type="number" value="5" min="0" step="1" inputmode="decimal"></label>
   </form>
   <div class="scroll"><table id="scanT"></table></div>
-  <div class="acts"><span class="small" id="scanN"></span><button data-copy="scan">Copy for TradingView</button><button data-csv="scan">Download CSV</button><button data-more="scan">Show all</button></div>
+  <div class="acts"><span class="small" id="scanN"></span><button data-copy="scan">Copy for TradingView</button><button data-tv="scan">TradingView file</button><button data-csv="scan">Download CSV</button><button data-more="scan">Show all</button></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap grid2">
@@ -150,22 +157,22 @@ footer p{max-width:80ch}
     <p class="sub">Stocks within <b id="nearV">5%</b> of their 52-week high.</p>
     <input id="near" type="range" min="0.5" max="30" step="0.5" value="5" aria-label="Within percent of 52-week high" style="width:100%">
     <div class="scroll"><table id="nearT"></table></div>
-    <div class="acts"><span class="small" id="nearN"></span><button data-copy="near">Copy for TradingView</button><button data-csv="near">Download CSV</button><button data-more="near">Show all</button></div>
+    <div class="acts"><span class="small" id="nearN"></span><button data-copy="near">Copy for TradingView</button><button data-tv="near">TradingView file</button><button data-csv="near">Download CSV</button><button data-more="near">Show all</button></div>
   </div>
   <div class="panel">
     <h2>RS rating leaders</h2>
     <p class="sub">12-month return with the latest quarter counted double, ranked 1–99 across the universe.</p>
     <label>Find a stock<input id="rsQ" type="search" placeholder="Symbol or name"></label>
     <div class="scroll" style="margin-top:10px"><table id="rsT"></table></div>
-    <div class="acts"><span class="small" id="rsN"></span><button data-copy="rs">Copy for TradingView</button><button data-csv="rs">Download CSV</button><button data-more="rs">Show all</button></div>
+    <div class="acts"><span class="small" id="rsN"></span><button data-copy="rs">Copy for TradingView</button><button data-tv="rs">TradingView file</button><button data-csv="rs">Download CSV</button><button data-more="rs">Show all</button></div>
   </div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap panel">
-  <h2>Session log</h2>
-  <p class="sub">The last 10 sessions. Highs and lows count stocks whose high (or low) was the extreme of that window.</p>
+  <h2 id="hLog">Day by day</h2>
+  <p class="sub">Every session in the period chosen above the chart, newest first. Highs and lows count stocks whose high (or low) was the extreme of that window.</p>
   <div class="scroll"><table id="logT"></table></div>
-  <div class="acts"><button data-csv="log">Download full history CSV</button><button data-copy="log">Copy as CSV</button></div>
+  <div class="acts"><span class="small" id="logN"></span><button data-more="log">Show all</button><button data-csv="log">Download CSV</button><button data-copy="log">Copy as CSV</button></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap panel">
@@ -205,7 +212,7 @@ const fd=(s,o={day:'numeric',month:'short'})=>new Date(s+'T00:00:00Z').toLocaleD
 const tv=s=>'https://www.tradingview.com/chart/?symbol=NSE:'+encodeURIComponent(s);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('bg_'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('bg_'+k,JSON.stringify(v))}catch{}}};
 let B,S,days,period=store.get('period',260);
-const lists={scan:[],near:[],rs:[]},full={scan:false,near:false,rs:false};
+const lists={scan:[],near:[],rs:[]},full={scan:false,near:false,rs:false,log:false};
 const LIMIT=50;
 
 function figures(){
@@ -274,6 +281,13 @@ function sixty(){
   $('h60').textContent=`The last 60 sessions: ${c.Strong||0} strong, ${c.Weak||0} weak`;
 }
 
+function months(){
+  const by=new Map();
+  days.forEach(d=>{const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)});
+  const M=[...by.entries()].slice(-12).map(([k,D])=>({k,avg:D.reduce((a,d)=>a+d.thrust,0)/D.length,up:Math.max(...D.map(d=>d.up25)),dn:Math.max(...D.map(d=>d.dn25)),n:D.length}));
+  const mx=Math.max(...M.map(m=>Math.abs(m.avg)),1);
+  $('mthr').innerHTML=M.reverse().map(m=>{const w=Math.abs(m.avg)/mx*50;return `<div class="mrow" title="${m.n} sessions"><span>${esc(fd(m.k+'-01',{month:'short',year:'2-digit'}))}</span><span class="dbar"><i style="${m.avg>=0?`left:50%;width:${w}%;background:var(--up)`:`right:50%;width:${w}%;background:var(--dn)`}"></i></span><b>${sg(m.avg,0)}</b><span>↑${m.up} ↓${m.dn}</span></div>`}).join('');
+}
 function industries(){
   const I=S.industries;
   const top=I[0];
@@ -316,15 +330,19 @@ function rsl(){
   $('rsN').textContent=`${rows.length} rated`;
 }
 function log(){
-  const D=days.slice(-10).reverse();
-  $('logT').innerHTML=`<thead><tr><th>Session</th><th class="l">Read</th><th>Above 50-day</th><th>1M H / L</th><th>6M H / L</th><th>52W H / L</th><th>Thrust</th></tr></thead><tbody>${D.map(d=>`<tr><td>${esc(fd(d.date,{weekday:'short',day:'numeric',month:'short'}))}</td><td class="l"><span class="tag" style="background:${READS[d.read]}">${esc(d.read)}</span></td><td>${nf(d.pct50,1)}%</td><td>${d.nh1m} / ${d.nl1m}</td><td>${d.nh6m} / ${d.nl6m}</td><td>${d.nh52} / ${d.nl52}</td><td>${sg(d.thrust,0)}</td></tr>`).join('')}</tbody>`;
+  const P=days.slice(-period).reverse(),D=full.log?P:P.slice(0,15);
+  const lbl={63:'3 months',126:'6 months',260:'12 months'}[period]||period+' sessions';
+  $('hLog').textContent=`Day by day: the last ${lbl}`;
+  $('logN').textContent=`${P.length} sessions`;
+  const mb=document.querySelector('[data-more="log"]');mb.textContent=full.log?'Show latest 15':`Show all ${P.length}`;
+  $('logT').innerHTML=`<thead><tr><th>Session</th><th class="l">Read</th><th>Above 50-day</th><th>1M H / L</th><th>6M H / L</th><th>52W H / L</th><th>Thrust</th><th>Adv / Dec</th></tr></thead><tbody>${D.map(d=>`<tr><td>${esc(fd(d.date,{weekday:'short',day:'numeric',month:'short'}))}</td><td class="l"><span class="tag" style="background:${READS[d.read]}">${esc(d.read)}</span></td><td>${nf(d.pct50,1)}%</td><td>${d.nh1m} / ${d.nl1m}</td><td>${d.nh6m} / ${d.nl6m}</td><td>${d.nh52} / ${d.nl52}</td><td>${sg(d.thrust,0)}</td><td>${d.adv} / ${d.dec}</td></tr>`).join('')}</tbody>`;
 }
 
 const csvOf={
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','rs','r20']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
-  log:()=>toCsv(days,['date','read','pct50','above50','with50','nh1m','nl1m','nh6m','nl6m','nh52','nl52','up25','dn25','thrust','adv','dec','ew'])};
+  log:()=>toCsv(days.slice(-period),['date','read','pct50','above50','with50','nh1m','nl1m','nh6m','nl6m','nh52','nl52','up25','dn25','thrust','adv','dec','ew'])};
 function toCsv(rows,cols){const q=v=>{v=v??'';v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};return [cols.join(','),...rows.map(r=>cols.map(c=>q(r[c])).join(','))].join('\n')}
 function flash(btn,t){const o=btn.textContent;btn.textContent=t;setTimeout(()=>btn.textContent=o,1600)}
 async function copy(btn,text){try{await navigator.clipboard.writeText(text);flash(btn,'Copied')}catch{flash(btn,'Copy blocked')}}
@@ -333,8 +351,9 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.copy){const k=b.dataset.copy;copy(b,k==='log'?csvOf.log():lists[k].map(s=>'NSE:'+s.symbol).join(','))}
   if(b.dataset.csv){const k=b.dataset.csv;download(`${k}-${days.at(-1).date}.csv`,csvOf[k](),'text/csv')}
-  if(b.dataset.more){const k=b.dataset.more;full[k]=!full[k];({scan,near,rs:rsl})[k]()}
-  if(b.dataset.d){period=+b.dataset.d;store.set('period',period);document.querySelectorAll('#per button').forEach(x=>x.setAttribute('aria-pressed',x===b));chart()}
+  if(b.dataset.more){const k=b.dataset.more;full[k]=!full[k];({scan,near,rs:rsl,log})[k]()}
+  if(b.dataset.tv){const k=b.dataset.tv;download(`${k}-watchlist-${days.at(-1).date}.txt`,lists[k].map(s=>'NSE:'+s.symbol).join(','),'text/plain')}
+  if(b.dataset.d){period=+b.dataset.d;store.set('period',period);document.querySelectorAll('#per button').forEach(x=>x.setAttribute('aria-pressed',x===b));chart();log()}
 });
 
 const PZ={pCap:1000000,pRisk:0.5,pEn:1250,pSl:1190};
@@ -362,7 +381,7 @@ async function load(){
   figures();
   $('leg').innerHTML=`<span><i class="sw" style="background:var(--ink)"></i>Equal-weight index (start = 100)</span><span><i class="sw" style="background:var(--acc)"></i>% above 50-day average</span>`+Object.entries(READS).map(([k,c])=>`<span><i class="sw" style="background:${c}"></i>${k}</span>`).join('');
   const ro=new ResizeObserver(chart);ro.observe($('ch'));
-  sixty();industries();log();
+  sixty();months();industries();log();
   $('sInd').innerHTML+=S.industries.map(i=>i.industry).sort().map(i=>`<option>${esc(i)}</option>`).join('');
   $('sDays').innerHTML=S.meta.lookbacks.map(n=>`<option value="${n}">${n} sessions</option>`).join('');
   const sv=store.get('scan',{n:20});

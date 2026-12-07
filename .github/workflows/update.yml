@@ -5,6 +5,9 @@ on:
     # 16:30 IST (11:00 UTC), Monday to Friday, after the NSE close
     - cron: "0 11 * * 1-5"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["site/index.html", "build.py", "requirements.txt", ".github/workflows/**"]
 
 permissions:
   contents: write
