@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 CLAUDE.md
 site-qr.png
+QR.pdf
+*.pdf
