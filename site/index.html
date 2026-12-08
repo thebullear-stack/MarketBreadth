@@ -121,7 +121,22 @@ footer{font-size:14px;color:var(--mute)}
 footer p{max-width:85ch}
 .err{background:var(--dn);color:#fff;padding:14px 18px;border-radius:8px}
 [hidden]{display:none!important}
-@media(max-width:900px){.grid2,.sizer,.mgrid{grid-template-columns:minmax(0,1fr)}.rows.two{grid-template-columns:minmax(0,1fr)}}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chip{min-height:36px;padding:4px 12px;border-radius:18px;font-size:14px}
+.chip b{font-weight:700;margin-right:4px;font-variant-numeric:tabular-nums}
+.cgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,23em);gap:24px;align-items:start}
+.card{position:sticky;top:16px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);padding:16px}
+.card h3{margin:0;font-size:20px}
+.card .nm{color:var(--mute);font-size:14px;margin:0 0 10px}
+.card table{font-size:14px}
+.card td{white-space:normal}
+.card td:last-child{width:4.2em}
+.pf{display:inline-block;min-width:3.6em;text-align:center;padding:1px 6px;border-radius:4px;font-size:12px;font-weight:700;color:#fff}
+.pf.p{background:var(--up)}.pf.f{background:var(--dn)}.pf.i{background:var(--mute)}
+.scb{min-height:30px;padding:2px 10px;border-radius:4px;font-weight:700;font-variant-numeric:tabular-nums;border:0;color:#0b0b0c}
+.cond{margin-top:10px;padding:10px 12px;border-radius:6px;font-weight:600;color:#0b0b0c}
+.sig{display:inline-block;padding:0 7px;margin:1px 3px 1px 0;border-radius:10px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+@media(max-width:900px){.grid2,.sizer,.mgrid,.cgrid{grid-template-columns:minmax(0,1fr)}.card{position:static}.rows.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.fig{min-height:340px}.cells{grid-template-columns:repeat(15,minmax(0,1fr))}.row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.8em}table{font-size:13px}th,td{padding:6px 5px}.sizer form{grid-template-columns:minmax(0,1fr)}.lad{grid-template-columns:minmax(0,1fr) 5.5em minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){.bar i,.bar s,.lb i{transition:width .4s ease}}
 </style>
@@ -213,6 +228,25 @@ footer p{max-width:85ch}
     </div>
     <div class="scroll"><table id="rsT"></table></div>
     <div class="acts"><span class="small" id="rsN"></span><button data-more="rs">Show all</button><button data-csv="rs">Download CSV</button><button data-copy="rs">Copy for TradingView</button><button data-copyg="rs">Copy by industry</button><button data-tvg="rs">By-industry file</button></div>
+  </div>
+</div></section>
+
+<section class="band tight" id="compass"><div class="wrap panel">
+  <h2 id="hCmp">Setup scanner</h2>
+  <p class="sub">The Momentum Compass indicator run on every listed stock after the close: a 9-point technical scorecard, the stock's stage and today's entry signals. Click a score to see the full scorecard; the pivot and stop can go straight into the position sizer.</p>
+  <div class="chips" id="cmpSum"></div>
+  <form class="ctrl" id="cmpF">
+    <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option></select></label>
+    <label>Score at least<select id="cMin"></select></label>
+    <label>RS stage<select id="cStage"><option value="">Any</option><option value="2">Stage 2 – Advance</option><option value="1">Stage 1 – Base</option><option value="3">Stage 3 – Top</option><option value="4">Stage 4 – Decline</option></select></label>
+    <label>Industry<select id="cInd"><option value="">All industries</option></select></label>
+  </form>
+  <div class="cgrid">
+    <div>
+      <div class="scroll"><table id="cmpT"></table></div>
+      <div class="acts"><span class="small" id="cmpN"></span><button data-more="cmp">Show all</button><button data-csv="cmp">Download CSV</button><button data-copy="cmp">Copy for TradingView</button><button data-tv="cmp">TradingView file</button></div>
+    </div>
+    <aside class="card" id="cmpCard" aria-live="polite"></aside>
   </div>
 </div></section>
 
@@ -406,7 +440,60 @@ function log(){
   $('logT').innerHTML=`<thead><tr><th>Session</th><th class="l">Read</th><th>Above 50-day</th><th>1M H / L</th><th>3M H / L</th><th>6M H / L</th><th>52W H / L</th><th>4% up / dn</th><th>Thrust</th><th>Adv / Dec</th></tr></thead><tbody>${D.map(d=>`<tr><td>${esc(fd(d.date,{weekday:'short',day:'numeric',month:'short',year:'2-digit'}))}</td><td class="l"><span class="tag" style="background:${READS[d.read]}">${esc(d.read)}</span></td><td>${nf(d.pct50,1)}%</td><td>${d.nh1m} / ${d.nl1m}</td><td>${d.nh3m} / ${d.nl3m}</td><td>${d.nh6m} / ${d.nl6m}</td><td>${d.nh52} / ${d.nl52}</td><td>${d.up4} / ${d.dn4}</td><td>${sg(d.thrust,0)}</td><td>${d.adv} / ${d.dec}</td></tr>`).join('')}</tbody>`;
 }
 
+const SIGS={breakout:['BO','var(--up)'],pause:['BUY','var(--up)'],setup:['Setup','var(--acc)'],rsNHbp:['RS↑ before price','#2f6fdb'],rsNH:['RS new high','#2f6fdb'],wTight:['3WT','var(--mute)']};
+const STG={1:'Stage 1 – Base',2:'Stage 2 – Advance',3:'Stage 3 – Top',4:'Stage 4 – Decline',0:'Undefined'};
+const scoreCol=s=>{const c=S.meta.compass;return s>=c.strong?'#1f9d55':s>=c.favourable?'#8fd0a8':'#f4a77f'};
+const entry=r=>r.pause&&r.pausePivot?[r.pausePivot,r.pauseStop]:[r.pivot,r.stop];
+let selCmp=store.get('cmpSel',null);
+function cmp(){
+  const sig=$('cSig').value,min=+$('cMin').value||0,st=$('cStage').value,ind=$('cInd').value;
+  store.set('cmp',{sig,min,st,ind});
+  const pri=r=>r.breakout?5:r.pause?4:r.setup?3:r.rsNHbp?2:r.rsNH?1:0;
+  const rows=ST().filter(r=>r.score!=null&&r.score>=min&&(!sig||r[sig])&&(!st||r.rsStage==st)&&(!ind||r.industry===ind)).sort((a,b)=>pri(b)-pri(a)||b.score-a.score||(b.rs??0)-(a.rs??0));
+  table('cmpT',[cSym,
+    {h:'Score',f:r=>`<button class="scb" data-cs="${esc(r.symbol)}" style="background:${scoreCol(r.score)}" aria-label="Scorecard for ${esc(r.symbol)}">${r.score}/9</button>`},
+    {h:'Signals',l:1,f:r=>Object.keys(SIGS).filter(k=>r[k]).map(k=>`<span class="sig" style="color:${SIGS[k][1]}">${SIGS[k][0]}</span>`).join('')||'<span class="small">–</span>'},
+    cRs,{h:'RS stage',f:r=>r.rsStage?r.rsStage:'–'},
+    {h:'Pivot',f:r=>nf(entry(r)[0],2)},{h:'Stop',f:r=>nf(entry(r)[1],2)},
+    {h:'Risk',f:r=>{const[e,s]=entry(r);return e&&s?nf((e-s)/e*100,1)+'%':'–'}},cInd],rows,'cmp');
+  $('cmpN').textContent=`${rows.length} stock${rows.length===1?'':'s'}`;
+  if(!rows.some(r=>r.symbol===selCmp))selCmp=rows[0]?.symbol??null;
+  card();
+}
+function card(){
+  const r=ST().find(x=>x.symbol===selCmp),el=$('cmpCard');
+  if(!r){el.innerHTML='<p class="small">No stock selected.</p>';return}
+  store.set('cmpSel',selCmp);
+  const C=S.meta.compass,pf=(p,i)=>`<span class="pf ${i?'i':p?'p':'f'}">${i?'INFO':p?'PASS':'FAIL'}</span>`,yn=b=>b?'✓':'✗';
+  const rows=[
+    ['Momentum',r.rsi==null?'N/A':`${r.rsi>=70?'Very strong':r.rsi>=55?'Strong':'Weak'} (RSI ${nf(r.rsi,0)})`,r.momentum],
+    ['Price contraction',r.contract?`Yes (${nf(r.baseDepth,1)}% base)`:`No (base ${nf(r.baseDepth,1)}%)`,r.contract],
+    ['Timeframe alignment',`D ${yn(r.alignD)} · W ${yn(r.alignW)} · M ${yn(r.alignM)}`,r.align],
+    ['Outperformance',`${sg(r.ret21)}% vs ${sg(C.benchRet21)}% (21 days)`,r.outperf],
+    ['Institutional candles',`${r.instCount} in 20 days`,r.inst],
+    ['Short-term extension',`${sg(r.stExtPct)}% from 21 EMA`,r.stExt],
+    ['Long-term extension',`${sg(r.ltExtPct)}% from 200 SMA`,r.ltExt],
+    ['Stage analysis (W)',r.stage===2?'Stage 2 – Uptrend':r.stage===4?'Stage 4 – Downtrend':'Not confirmed',r.stage2],
+    ['Dow theory (W)',r.dowTrend===1?'Uptrend':r.dowTrend===-1?'Downtrend':'Sideways',r.dow]];
+  const [e,s]=entry(r),cond=r.score>=C.strong?'Strongly favourable':r.score>=C.favourable?'Favourable':'Wait';
+  el.innerHTML=`<h3><a href="${tv(r.symbol)}" target="_blank" rel="noopener">${esc(r.symbol)}</a> <span class="small">₹${nf(r.close,2)} ${pc(r.chg)}</span></h3><p class="nm">${esc(r.name)} · ${esc(r.industry)}</p>
+  <table><tbody>${rows.map(x=>`<tr><td class="l">${x[0]}</td><td class="l">${esc(x[1])}</td><td>${pf(x[2])}</td></tr>`).join('')}
+  <tr><td class="l">RS stage (daily)</td><td class="l">${STG[r.rsStage||0]}</td><td>${pf(0,1)}</td></tr>
+  <tr><td class="l">RS rating</td><td class="l">${r.rs==null?'–':nf(r.rs)}</td><td>${pf(0,1)}</td></tr></tbody></table>
+  <div class="cond" style="background:${scoreCol(r.score)}">Score ${r.score} / 9 · ${cond}</div>
+  <p class="small" style="margin:10px 0 0">${Object.keys(SIGS).filter(k=>r[k]).map(k=>`<span class="sig" style="color:${SIGS[k][1]}">${SIGS[k][0]}</span>`).join('')||'No signal today.'}</p>
+  <p class="small" style="margin:6px 0 0">${r.pause?'Pause high / low':'10-day base high / low'}: <b style="color:var(--ink)">₹${nf(e,2)}</b> / ₹${nf(s,2)}</p>
+  <div class="acts"><button id="toSizer">Use in position sizer</button></div>`;
+  $('toSizer').onclick=()=>{if(!(e>s))return;$('pEn').value=e;$('pSl').value=s;setDir('long');pctFromSl();sizer();document.getElementById('pz').scrollIntoView({behavior:'smooth',block:'center'})};
+}
+function cmpSummary(){
+  const C=S.meta.compass,ch=[[C.breakouts,'breakouts (BO)','breakout'],[C.pauses,'tight-pause arrows','pause'],[C.setups,'contraction setups','setup'],[C.rsNH,'RS line new highs','rsNH'],[C.wTight,'3 weeks tight','wTight']];
+  $('cmpSum').innerHTML=ch.map(c=>`<button type="button" class="chip" data-cf="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+`<span class="chip" style="border:1px solid var(--rule);display:inline-flex;align-items:center"><b>${nf(100*C.stage2/Math.max(C.scored,1),0)}%</b>in Stage 2 · <b style="margin-left:6px">${C.strongCount}</b>strongly favourable</span>`;
+  const top=ST().filter(r=>r.breakout||r.pause).length;
+  $('hCmp').textContent=top?`Setup scanner: ${C.breakouts} breakout${C.breakouts===1?'':'s'} and ${C.pauses} tight-pause arrow${C.pauses===1?'':'s'} today`:`Setup scanner: ${C.setups} contraction setup${C.setups===1?'':'s'} forming`;
+}
 const csvOf={
+  cmp:()=>toCsv(lists.cmp,['symbol','name','industry','close','score','condition','breakout','pause','setup','rsNH','rsNHbp','wTight','rsStage','stage','rsi','baseDepth','ret21','instCount','stExtPct','ltExtPct','pivot','stop','pausePivot','pauseStop','rs']),
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','rs','r20']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
@@ -419,7 +506,7 @@ function flash(btn,t){const o=btn.textContent;btn.textContent=t;setTimeout(()=>b
 async function copy(btn,text){try{await navigator.clipboard.writeText(text);flash(btn,'Copied')}catch{flash(btn,'Copy blocked')}}
 function download(name,text,type){try{const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}catch{}}
 const stamp=()=>days.at(-1).date;
-const redraw={scan:momo,near,rs:rsl,log,ind:industries};
+const redraw={scan:momo,near,rs:rsl,log,ind:industries,cmp};
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset;
@@ -430,6 +517,8 @@ document.addEventListener('click',e=>{
   if(d.tvg)download(`${d.tvg}-by-industry-${stamp()}.txt`,tvGrouped(lists[d.tvg]),'text/plain');
   if(d.more){full[d.more]=!full[d.more];redraw[d.more]()}
   if(d.mi!==undefined){$('sInd').value=d.mi;momo()}
+  if(d.cs){selCmp=d.cs;card();if(innerWidth<900)$('cmpCard').scrollIntoView({behavior:'smooth',block:'start'})}
+  if(d.cf){$('cSig').value=d.cf;full.cmp=false;cmp()}
   if(d.d){period=+d.d;store.set('period',period);document.querySelectorAll('#per button').forEach(x=>x.setAttribute('aria-pressed',x===b));full.log=false;chart();log()}
 });
 $('indCsv').addEventListener('click',()=>download(`breadth-industries-${stamp()}.csv`,csvOf.ind(),'text/csv'));
@@ -473,7 +562,7 @@ async function load(){
   const ro=new ResizeObserver(chart);ro.observe($('ch'));
   ladder();months();strips();industries();log();
   const opts=S.industries.map(i=>i.industry).sort().map(i=>`<option>${esc(i)}</option>`).join('');
-  ['sInd','nInd','rsInd'].forEach(id=>$(id).insertAdjacentHTML('beforeend',opts));
+  ['sInd','nInd','rsInd','cInd'].forEach(id=>$(id).insertAdjacentHTML('beforeend',opts));
   $('sDays').innerHTML=S.meta.lookbacks.map(n=>`<option value="${n}">${n} sessions</option>`).join('');
   $('sGain').innerHTML=S.meta.thresholds.map(n=>`<option value="${n}">${n}%</option>`).join('');
   const sv=store.get('scan',{});
@@ -485,6 +574,13 @@ async function load(){
   const rv=store.get('rs',{});if(rv.min)$('rsMin').value=rv.min;
   ['rsMin','rsInd','rsQ'].forEach(id=>$(id).addEventListener('input',rsl));
   momo();near();rsl();
+  if(S.meta.compass){
+    $('cMin').innerHTML=[9,8,7,6,5,4,3,2,1,0].map(n=>`<option value="${n}">${n} of 9</option>`).join('');
+    const cv=store.get('cmp',{min:S.meta.compass.favourable});
+    $('cMin').value=cv.min??S.meta.compass.favourable;if(cv.sig)$('cSig').value=cv.sig;if(cv.st)$('cStage').value=cv.st;if(cv.ind)$('cInd').value=cv.ind;
+    $('cmpF').addEventListener('input',()=>{full.cmp=false;cmp()});$('cmpF').addEventListener('submit',e=>e.preventDefault());
+    cmpSummary();cmp();
+  }else $('compass').hidden=true;
   const M=S.meta;
   $('uni').textContent=`Breadth counts ${M.breadthStocks} NSE stocks with a median daily turnover of ₹${M.breadthMinCr} crore or more over 50 sessions; lists and RS ratings cover ${M.listStocks} stocks at ₹${M.listMinCr} crore or more (${M.rated} with a full year of prices are rated)`;
   $('built').textContent=`Data for the close of ${fd(M.asOf,{day:'numeric',month:'long',year:'numeric'})}, built ${M.built}.`;

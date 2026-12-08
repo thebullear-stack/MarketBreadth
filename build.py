@@ -25,6 +25,8 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+import compass
+
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "site" / "data"
 UNIVERSE_CACHE = ROOT / "universe.csv"      # fallback if NSE refuses the download
@@ -277,8 +279,10 @@ def get_industries(symbols: list[str], fallback: pd.Series) -> pd.Series:
 def get_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
     cache = ROOT / "cache" / f"prices-{datetime.now():%Y%m%d}.pkl"
     if cache.exists():
-        print(f"  using today's cached prices ({cache.name})")
-        return pd.read_pickle(cache)
+        cached = pd.read_pickle(cache)
+        if "open" in cached:
+            print(f"  using today's cached prices ({cache.name})")
+            return cached
     out = _download_prices(symbols)
     cache.parent.mkdir(exist_ok=True)
     pd.to_pickle(out, cache)
@@ -286,7 +290,7 @@ def get_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
 
 
 def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
-    parts: dict[str, list[pd.DataFrame]] = {k: [] for k in ("Close", "High", "Low", "Volume")}
+    parts: dict[str, list[pd.DataFrame]] = {k: [] for k in ("Open", "Close", "High", "Low", "Volume")}
     tickers = [s + ".NS" for s in symbols]
     for i in range(0, len(tickers), BATCH):
         chunk = tickers[i:i + BATCH]
@@ -355,6 +359,36 @@ def get_indices(as_of: pd.Timestamp) -> dict:
     return out
 
 
+def index_close(day: pd.Timestamp, name: str) -> float | None:
+    r = get(INDEX_CLOSE.format(d=day.strftime("%d%m%Y")), tries=2)
+    if r.status_code != 200 or not r.text.startswith("Index Name"):
+        return None
+    t = pd.read_csv(io.StringIO(r.text))
+    row = t[t["Index Name"].str.strip().str.lower() == name.lower()]
+    return float(row["Closing Index Value"].iloc[0]) if len(row) else None
+
+
+def bench_return(dates: pd.DatetimeIndex, bars: int = 21, name: str = "Nifty MidSmallcap 400") -> float | None:
+    """Benchmark return over the last `bars` sessions, from NSE's daily index files. If today's
+    file is not published yet, the window ending one session earlier is used."""
+    try:
+        for back in range(3):
+            now = index_close(dates[-1 - back], name)
+            if now:
+                then = index_close(dates[-1 - back - bars], name)
+                return round(100 * (now / then - 1), 2) if then else None
+    except Exception as e:
+        print(f"  benchmark unavailable: {e}")
+    return None
+
+
+def nifty_history() -> pd.Series:
+    n = yf.download("^NSEI", period=HISTORY, progress=False, auto_adjust=True)
+    c = n["Close"].iloc[:, 0].dropna()
+    c.index = pd.to_datetime(c.index).tz_localize(None).normalize()
+    return c
+
+
 # --------------------------------------------------------------------------- metrics
 
 def market_read(pct50: float, net1m: int, thrust: int) -> str:
@@ -379,13 +413,13 @@ CORP_DROP = -0.35   # NSE price bands make a real one-day fall this big very rar
 
 
 def clean_prices(p: dict[str, pd.DataFrame]) -> tuple[dict[str, pd.DataFrame], list[dict]]:
-    c, h, l = p["close"].copy(), p["high"].copy(), p["low"].copy()
+    c, h, l, o = p["close"].copy(), p["high"].copy(), p["low"].copy(), p["open"].copy()
     # 1. one-bar glitches: price jumps and comes straight back
     prev, nxt = c.ffill().shift(1), c.shift(-1)
     jump = c / prev - 1
     back = nxt / prev - 1
     bad = (jump.abs() >= GLITCH) & (back.abs() <= 0.3)
-    for f in (c, h, l):
+    for f in (c, h, l, o):
         f[bad] = np.nan
     # 2. corporate actions Yahoo did not adjust: back-adjust everything before the drop
     events = []
@@ -394,12 +428,12 @@ def clean_prices(p: dict[str, pd.DataFrame]) -> tuple[dict[str, pd.DataFrame], l
         for when in drop.index[drop[sym] <= CORP_DROP]:
             factor = 1 + drop.at[when, sym]
             before = c.index < when
-            for f in (c, h, l):
+            for f in (c, h, l, o):
                 f.loc[before, sym] *= factor
             events.append({"symbol": sym, "date": when.strftime("%Y-%m-%d"),
                            "fall": round(100 * (factor - 1), 1)})
     print(f"  cleaned: {int(bad.values.sum())} bad prices dropped, {len(events)} demergers/splits adjusted")
-    return {**p, "close": c, "high": h, "low": l}, events
+    return {**p, "close": c, "high": h, "low": l, "open": o}, events
 
 
 def build_breadth(p: dict[str, pd.DataFrame]) -> pd.DataFrame:
@@ -519,6 +553,11 @@ def main() -> None:
     p = get_prices(uni["symbol"].tolist())
     print(f"  {p['close'].shape[1]} with prices x {p['close'].shape[0]} sessions, "
           f"last {p['close'].index[-1].date()}")
+    # Before 16:00 IST today's bar is still forming (NSE closes 15:30): leave it out.
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    if p["close"].index[-1].date() == ist.date() and ist.hour < 16:
+        p = {k: v.iloc[:-1] for k, v in p.items()}
+        print(f"  market day not final yet ({ist:%H:%M} IST): using the close of {p['close'].index[-1].date()}")
     p, adjusted = clean_prices(p)
 
     list_syms = liquid(p, LIST_MIN_CR)
@@ -539,6 +578,20 @@ def main() -> None:
     stocks = build_stocks({k: v[list_syms] for k, v in p.items()}, uni, set(breadth_syms))
     inds = build_industries(stocks)
 
+    print("Momentum Compass...")
+    bench21 = bench_return(p["close"].index)
+    comp = compass.compute({k: v[list_syms] for k, v in p.items()}, nifty_history(), bench21)
+    stocks = stocks.merge(comp.reset_index(), on="symbol", how="left")
+    cs = {"bench": "Nifty MidSmallcap 400", "benchRet21": bench21, "strong": compass.STRONG,
+          "favourable": compass.FAVOURABLE,
+          "stage2": int(comp["stage2"].sum()), "scored": int(len(comp)),
+          "setups": int(comp["setup"].sum()), "breakouts": int(comp["breakout"].sum()),
+          "pauses": int(comp["pause"].sum()), "rsNH": int(comp["rsNH"].sum()),
+          "wTight": int(comp["wTight"].sum()),
+          "strongCount": int((comp["score"] >= compass.STRONG).sum()),
+          "favCount": int(((comp["score"] >= compass.FAVOURABLE) & (comp["score"] < compass.STRONG)).sum())}
+    print(f"  {cs}")
+
     as_of = p["close"].index[-1]
     print("Indices...")
     idx = get_indices(as_of)
@@ -553,6 +606,7 @@ def main() -> None:
         "breadthMinCr": BREADTH_MIN_CR, "listMinCr": LIST_MIN_CR,
         "lookbacks": LOOKBACKS, "thresholds": THRESHOLDS,
         "adjusted": [e for e in adjusted if e["symbol"] in set(list_syms)],
+        "compass": cs,
     }
     (OUT / "breadth.json").write_text(json.dumps(
         {"meta": meta, "indices": idx, "days": to_records(bo)}, separators=(",", ":")))
