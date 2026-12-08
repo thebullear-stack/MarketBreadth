@@ -187,8 +187,9 @@ def compute(p: dict[str, pd.DataFrame], nifty: pd.Series, bench_ret21: float | N
             win = rsline.iloc[-250:]
             r["rsNH"] = bool(rsline.iloc[-1] >= win.max())
             r["rsNHbp"] = bool(r["rsNH"] and h[s].iloc[-1] < h[s].iloc[-250:].max())
+            r["rsNL"] = bool(rsline.iloc[-1] <= win.min())
         else:
-            r["rsNH"] = r["rsNHbp"] = False
+            r["rsNH"] = r["rsNHbp"] = r["rsNL"] = False
         r["wTight"] = three_weeks_tight(wc, cs.index[-1].weekday() >= 4)
 
         # ---- contraction setup / breakout (latest session)

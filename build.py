@@ -26,6 +26,7 @@ import requests
 import yfinance as yf
 
 import compass
+import patterns
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "site" / "data"
@@ -582,12 +583,27 @@ def main() -> None:
     bench21 = bench_return(p["close"].index)
     comp = compass.compute({k: v[list_syms] for k, v in p.items()}, nifty_history(), bench21)
     stocks = stocks.merge(comp.reset_index(), on="symbol", how="left")
+    print("Chart patterns...")
+    pat = patterns.scan({k: v[list_syms] for k, v in p.items()})
+    stocks = stocks.merge(pat.reset_index(), on="symbol", how="left")
+    stocks["pats"] = stocks["pats"].apply(lambda x: x if isinstance(x, list) else [])
+    pc = {k: 0 for k in patterns.NAMES}
+    near = dict(pc)
+    pbo = pz = 0
+    for lst in stocks["pats"]:
+        for x in lst:
+            pc[x["k"]] += 1
+            near[x["k"]] += x["x"] >= -10
+            pbo += x["s"] == "bo"
+            pz += x["s"] == "z"
     cs = {"bench": "Nifty MidSmallcap 400", "benchRet21": bench21, "strong": compass.STRONG,
           "favourable": compass.FAVOURABLE,
           "stage2": int(comp["stage2"].sum()), "scored": int(len(comp)),
           "setups": int(comp["setup"].sum()), "breakouts": int(comp["breakout"].sum()),
           "pauses": int(comp["pause"].sum()), "rsNH": int(comp["rsNH"].sum()),
-          "wTight": int(comp["wTight"].sum()),
+          "wTight": int(comp["wTight"].sum()), "rsNL": int(comp["rsNL"].sum()),
+          "pocket": int(pat["pocket"].sum()), "patterns": pc, "patternsNear": near,
+          "patternBO": pbo, "patternZone": pz, "patternNames": patterns.NAMES,
           "strongCount": int((comp["score"] >= compass.STRONG).sum()),
           "favCount": int(((comp["score"] >= compass.FAVOURABLE) & (comp["score"] < compass.STRONG)).sum())}
     print(f"  {cs}")

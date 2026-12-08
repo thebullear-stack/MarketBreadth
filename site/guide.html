@@ -211,7 +211,7 @@ footer{font-size:14px;color:var(--mute)}
 
 <section class="entry" id="scanner">
   <h2>Setup scanner (Momentum Compass)</h2>
-  <p>The technical part of the Momentum Compass TradingView indicator, run on every listed stock after the close. Each stock gets a <b>score out of 9</b>, its <b>RS stage</b>, and any <b>entry signal</b> that fired today.</p>
+  <p>The technical part and the chart-pattern recognition of the Momentum Compass TradingView indicator, plus cup with handle, VCP, high tight flag, IPO base and pocket pivots, run on every listed stock after the close. Each stock gets a <b>score out of 9</b>, its <b>RS stage</b>, any <b>chart pattern</b> it is in, and any <b>entry signal</b> that fired today.</p>
   <h3>The nine checks</h3>
   <div class="scroll"><table>
     <thead><tr><th>Check</th><th>Passes when</th></tr></thead>
@@ -235,13 +235,31 @@ footer{font-size:14px;color:var(--mute)}
     <dt>Setup</dt><dd>Contraction setup: a tight base right now inside a Stage 2 uptrend, not extended. The pivot (base high) is the level to watch for a breakout; the base low is the stop reference.</dd>
     <dt>RS new high</dt><dd>The RS line (stock ÷ Nifty 50) is at its highest level of the last 250 sessions. <b>Before price</b> means the RS line got there while the price is still below its own high, often an early sign of leadership.</dd>
     <dt>3WT</dt><dd>3 weeks tight: three completed weekly closes, each within 1% of the week before. A quiet, tight pattern that often comes before a move.</dd>
+    <dt>Pocket pivot</dt><dd>An up day on volume larger than any down day's volume in the previous 10 sessions, coming off the 10- or 50-day average, and no more than 5% above the 10-day.</dd>
+    <dt>RS new low</dt><dd>The RS line is at its lowest level of the last 250 sessions: a laggard. Useful to avoid, or for short ideas.</dd>
     <dt>RS stage</dt><dd>1 base, 2 advance, 3 top, 4 decline, judged from the RS line against its moving averages. Stage 2 is where leaders spend their best runs.</dd>
   </dl>
+  <h3>Chart patterns</h3>
+  <p>Every listed stock is also checked for the classic bases. Each pattern gets a <b>pivot</b> (the buy point) and the same trade levels the indicator draws: a <b>buy zone</b> from the pivot to 5% above it, a <b>stop</b> 8% below the pivot and a <b>target</b> 20–25% above it.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Pattern</th><th>What it looks for</th><th>Pivot</th></tr></thead>
+    <tbody>
+      <tr><td>Consolidation</td><td>A base after a 20%+ rise: at least 5 weeks since the high, up to 65 weeks, no deeper than 50%, price still below the high</td><td>The base high</td></tr>
+      <tr><td>Flat base</td><td>A consolidation no deeper than 15%</td><td>The base high</td></tr>
+      <tr><td>Cup</td><td>A rounded U: 6+ weeks, 8–50% deep, the low in the middle, price back in the upper half</td><td>The cup's left-side high</td></tr>
+      <tr><td>Cup with handle</td><td>A cup plus a short pullback (up to 15%, 1–6 weeks) in its upper half on lighter volume</td><td>The handle high</td></tr>
+      <tr><td>Double bottom</td><td>A "W": the second low undercuts the first by 3%+, 10–50% deep, legs roughly balanced in time</td><td>The middle peak of the W</td></tr>
+      <tr><td>VCP</td><td>2–6 pullbacks from a high, each shallower than the last (first 10–40%, last 10% or less), volume drying up, in an uptrend</td><td>The last pullback's high</td></tr>
+      <tr><td>High tight flag</td><td>Up 90%+ within 8 weeks, then a 2–5 week flag no deeper than 25%. Rare</td><td>The flag high</td></tr>
+      <tr><td>IPO base</td><td>The first base after listing: listed under a year, high at least 3 weeks old, no deeper than 40%</td><td>The post-listing high</td></tr>
+    </tbody>
+  </table></div>
+  <p>A pattern's status is <b>forming</b> (below the pivot), <b>BO</b> (price went above the pivot today) or <b>zone</b> (broke out in the last four sessions and still within 5% of the pivot). Use <b>Near pivot</b> to keep only stocks close to their buy point; many stocks sit in deep, old bases, and those are rarely actionable. Patterns are found from daily closes, highs and lows only, so always look at the chart: the site cannot judge whether a cup is well formed the way your eye can.</p>
   <h3>Using it</h3>
   <ol>
     <li>Click a chip at the top (for example <b>breakouts</b>) or choose a <b>Signal today</b>, a minimum score, an RS stage or an industry.</li>
     <li>Click a <b>score</b> to see that stock's full scorecard on the right (below the list on a phone).</li>
-    <li>Click <b>Use in position sizer</b>: the pivot goes in as the entry and the base low as the stop, and the sizer works out the shares.</li>
+    <li>Click <b>Use in position sizer</b> (scorecard pivot and base low), or <b>Size this</b> under a chart pattern (pattern pivot and the 8% stop), and the sizer works out the shares.</li>
   </ol>
   <p class="tip">Signals are worked out from the day's close, so they show after 4:30 pm IST, not during the session. Check the chart before acting: a signal says a pattern is there, not that the trade will work.</p>
 </section>
