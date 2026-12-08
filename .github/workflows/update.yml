@@ -30,12 +30,22 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python build.py
       - name: Commit new data
+        # If someone pushed while this run was building, replay the data commit on top of theirs
+        # (keeping this run's data files) and try again. Publishing below goes ahead either way.
+        continue-on-error: true
         run: |
           git config user.name "breadth-bot"
           git config user.email "breadth-bot@users.noreply.github.com"
           git add site/data industries.csv universe.csv
-          git diff --cached --quiet || git commit -m "Data for $(date -u +%F)"
-          git push
+          git diff --cached --quiet && exit 0
+          git commit -m "Data for $(date -u +%F)"
+          for attempt in 1 2 3; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          echo "::warning::Could not save the data to the repository; the site is still published."
+          exit 1
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
