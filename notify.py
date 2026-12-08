@@ -1,0 +1,125 @@
+"""Send the daily breadth summary to Telegram.
+
+Runs in GitHub Actions after build.py. Needs two repository secrets:
+  TELEGRAM_BOT_TOKEN  from @BotFather
+  TELEGRAM_CHAT_ID    your chat id (or a channel / group id)
+Skips quietly when they are missing, or when the data is not from today (holiday, failed update).
+
+Local test without sending:  python notify.py --dry
+"""
+from __future__ import annotations
+
+import html
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "site" / "data"
+SITE = "https://thebullear-stack.github.io/MarketBreadth/"
+MAX_LIST = 6
+
+
+def e(x) -> str:
+    return html.escape(str(x))
+
+
+def sg(v, d=1) -> str:
+    if v is None:
+        return "–"
+    r = round(float(v), d)
+    return f"{'+' if r > 0 else ''}{r:.{d}f}".replace("-0.0", "0.0")
+
+
+def names(rows, label=lambda r: r["symbol"]) -> str:
+    rows = list(rows)
+    shown = ", ".join(e(label(r)) for r in rows[:MAX_LIST])
+    more = f" +{len(rows) - MAX_LIST} more" if len(rows) > MAX_LIST else ""
+    return (shown + more) if rows else "none"
+
+
+def build_message() -> tuple[str, str]:
+    B = json.loads((DATA / "breadth.json").read_text(encoding="utf-8"))
+    S = json.loads((DATA / "stocks.json").read_text(encoding="utf-8"))
+    days, idx, meta = B["days"], B.get("indices", {}), S["meta"]
+    L, P = days[-1], days[-6] if len(days) > 5 else days[0]
+    C = meta.get("compass", {})
+    st = S["stocks"]
+    date = datetime.strptime(L["date"], "%Y-%m-%d").strftime("%a %d %b %Y")
+
+    def tick(key, label, dec=0):
+        x = idx.get(key)
+        return f"{label} {x['close']:,.{dec}f} ({sg(x['chg'], 2)}%)" if x else None
+
+    ticker = " · ".join(t for t in (tick("nifty", "Nifty"), tick("midcap", "Midcap"),
+                                    tick("smallcap", "Smallcap"), tick("vix", "VIX", 2)) if t)
+    net = L["nh1m"] - L["nl1m"]
+    lines = [
+        f"<b>NSE breadth · {e(date)}</b>",
+        f"Read: <b>{e(L['read'])}</b>",
+        e(ticker),
+        "",
+        f"Above 50-day: <b>{L['pct50']:.1f}%</b> ({sg(L['pct50'] - P['pct50'])} pts in 5 days)",
+        f"Above 200-day: {L['pct200']:.1f}%",
+        f"1M highs / lows: {L['nh1m']} / {L['nl1m']} (net {sg(net, 0)})",
+        f"52W highs / lows: {L['nh52']} / {L['nl52']}",
+        f"Up / down 4%+: {L['up4']} / {L['dn4']} · thrust {sg(L['thrust'], 0)}",
+    ]
+    inds = [i for i in S.get("industries", []) if i["stocks"] >= 5][:3]
+    if inds:
+        lines += ["", "<b>Leading industries</b> (share at 3-month high)"]
+        lines += [f"• {e(i['industry'])} {i['pct3m']:.0f}% ({i['at3m']}/{i['stocks']})" for i in inds]
+
+    if C:
+        def by_score(rows):
+            uniq = {r["symbol"]: r for r in rows}.values()          # one entry per stock
+            return sorted(uniq, key=lambda r: (-(r.get("score") or 0), -(r.get("rs") or 0)))
+        bo = by_score(r for r in st if r.get("breakout"))
+        pause = by_score(r for r in st if r.get("pause"))
+        pbo = by_score(r for r in st for x in (r.get("pats") or []) if x["s"] == "bo")
+        zone = by_score(r for r in st for x in (r.get("pats") or []) if x["s"] == "z")
+        cwh = by_score(r for r in st for x in (r.get("pats") or []) if x["k"] == "cwh" and x["s"] == "f" and x["x"] >= -5)
+        rsnh = by_score(r for r in st if r.get("rsNHbp"))
+        lines += ["", "<b>Setup scanner</b>",
+                  f"Stage 2: {100 * C['stage2'] / max(C['scored'], 1):.0f}% · strongly favourable: {C['strongCount']}",
+                  f"BO ({len(bo)}): {names(bo, lambda r: f'{r['symbol']} {int(r['score'])}/9')}",
+                  f"Tight-pause BUY ({len(pause)}): {names(pause, lambda r: f'{r['symbol']} {int(r['score'])}/9')}",
+                  f"Pattern breakouts ({len(pbo)}): {names(pbo)}",
+                  f"In buy zone ({len(zone)}): {names(zone)}",
+                  f"Cup with handle within 5% ({len(cwh)}): {names(cwh)}",
+                  f"RS new high before price ({len(rsnh)}): {names(rsnh)}"]
+    lines += ["", f'<a href="{SITE}">Open the dashboard</a>',
+              "<i>Market information, not investment advice.</i>"]
+    return "\n".join(lines), L["date"]
+
+
+def main() -> int:
+    text, as_of = build_message()
+    if "--dry" in sys.argv:
+        print(text)
+        print(f"\n({len(text)} characters)")
+        return 0
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        print("Telegram secrets not set: nothing sent.")
+        return 0
+    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+    if as_of != today and "--force" not in sys.argv:
+        print(f"Data is for {as_of}, not today ({today}): holiday or no update, nothing sent.")
+        return 0
+    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=30,
+                      json={"chat_id": chat, "text": text, "parse_mode": "HTML",
+                            "disable_web_page_preview": True})
+    if not r.ok:
+        print(f"Telegram refused the message: {r.status_code} {r.text[:300]}")
+        return 1
+    print("Summary sent to Telegram.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

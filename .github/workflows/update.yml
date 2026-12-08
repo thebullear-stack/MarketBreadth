@@ -5,6 +5,11 @@ on:
     # 16:30 IST (11:00 UTC), Monday to Friday, after the NSE close
     - cron: "0 11 * * 1-5"
   workflow_dispatch:
+    inputs:
+      telegram:
+        description: "Also send the Telegram summary (to test it)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["site/*.html", "build.py", "compass.py", "patterns.py", "requirements.txt", ".github/workflows/**"]
@@ -29,6 +34,14 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python build.py
+      - name: Send Telegram summary
+        # Only after the scheduled daily run, or a manual run with the box ticked; never on code pushes.
+        if: github.event_name == 'schedule' || inputs.telegram
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python notify.py ${{ inputs.telegram && '--force' || '' }}
       - name: Commit new data
         # If someone pushed while this run was building, replay the data commit on top of theirs
         # (keeping this run's data files) and try again. Publishing below goes ahead either way.
