@@ -236,7 +236,9 @@ def bse_only(nse_isins: set[str], nse_symbols: set[str]) -> pd.DataFrame:
         raise RuntimeError("BSE bhavcopy unavailable")
     t = pd.concat(frames)
     t = t[~t["ISIN"].isin(nse_isins)]
-    t = t[~t["FinInstrmNm"].str.upper().str.contains("INVIT|REIT|TRUST|ETF|FUND", regex=True)]
+    # company shares only: ISIN "INE" + issuer + security type "01" (funds/ETFs are INF..., InvIT/REIT units type 23)
+    isin = t["ISIN"].astype(str)
+    t = t[(isin.str[:3] == "INE") & (isin.str[7:9] == "01")]
     peak = (t["TtlTrfVal"] / 1e7).groupby(t["TckrSymb"]).max()
     t = t.drop_duplicates("TckrSymb").set_index("TckrSymb")
     t = t.loc[peak[peak >= BSE_PREFILTER_CR].index]
