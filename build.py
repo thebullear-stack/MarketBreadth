@@ -14,6 +14,7 @@ Run:  python build.py
 from __future__ import annotations
 
 import io
+import zipfile
 import json
 import sys
 import time
@@ -322,6 +323,52 @@ def _fetch(tickers: list[str], period: str, label: str) -> dict[str, pd.DataFram
     return out
 
 
+BHAVCOPY = f"{NSE}/content/cm/BhavCopy_NSE_CM_0_0_0_{{d}}_F_0000.csv.zip"     # d = YYYYMMDD
+
+
+def nse_bhavcopy(day: pd.Timestamp) -> pd.DataFrame | None:
+    """NSE's official end-of-day prices for every equity on `day` (None if not published)."""
+    r = get(BHAVCOPY.format(d=day.strftime("%Y%m%d")), tries=2)
+    if r.status_code != 200 or not r.content.startswith(b"PK"):
+        return None
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        t = pd.read_csv(z.open(z.namelist()[0]))
+    t = t[t["SctySrs"].isin(["EQ", "BE"])].drop_duplicates("TckrSymb").set_index("TckrSymb")
+    return pd.DataFrame({"open": t["OpnPric"], "high": t["HghPric"], "low": t["LwPric"],
+                         "close": t["ClsPric"], "volume": t["TtlTradgVol"]}).astype(float)
+
+
+def fill_from_nse(out: dict[str, pd.DataFrame], sessions: int = 5) -> tuple[dict, dict]:
+    """Fill prices Yahoo left blank in the last few sessions from NSE's bhavcopy (Yahoo dropped
+    8 Dec 2026 for about two thirds of stocks overnight). Also adds today's session once NSE has
+    published it, if Yahoo has no row for it yet."""
+    days = list(out["close"].index[-sessions:])
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    today = pd.Timestamp(ist.date())
+    if ist.hour >= 16 and ist.weekday() < 5 and today not in out["close"].index:
+        days.append(today)
+    filled = {}
+    for day in days:
+        try:
+            nse = nse_bhavcopy(day)
+        except Exception as e:
+            print(f"  bhavcopy {day.date()} unavailable: {e}")
+            continue
+        if nse is None:
+            continue
+        if day not in out["close"].index:
+            out = {k: v.reindex(v.index.union([day])) for k, v in out.items()}
+        cols = out["close"].columns.intersection(nse.index)
+        blank = out["close"].loc[day, cols].isna()
+        syms = blank[blank].index
+        for k in ("open", "high", "low", "close", "volume"):
+            out[k].loc[day, syms] = nse.loc[syms, k].to_numpy()
+        filled[str(day.date())] = int(len(syms))
+    if any(filled.values()):
+        print("  filled from NSE bhavcopy: " + ", ".join(f"{d} {n}" for d, n in filled.items() if n))
+    return out, filled
+
+
 def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
     tickers = [s + ".NS" for s in symbols]
     out = _fetch(tickers, HISTORY, "prices")
@@ -330,11 +377,13 @@ def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
     # month is fetched again and its prices take precedence.
     recent = _fetch(tickers, "1mo", "recent prices")
     out = {k: recent[k].combine_first(out[k]) for k in out}
+    out, filled = fill_from_nse(out)
     tail = out["close"].notna().sum(axis=1).iloc[-4:]
     print("  stocks priced per day: " + ", ".join(f"{d.date()} {int(n)}" for d, n in tail.items()))
     try:   # small public diagnostic so a run's download can be checked without the Actions log
         (OUT / "diag.json").write_text(json.dumps({"built": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                                                   "pricedPerDay": {str(d.date()): int(n) for d, n in tail.items()}}))
+                                                   "pricedPerDay": {str(d.date()): int(n) for d, n in tail.items()},
+                                                   "filledFromNSE": filled}))
     except Exception:
         pass
     valid = out["close"].notna().sum(axis=1) > 0.5 * out["close"].iloc[-60:].notna().sum(axis=1).median()
