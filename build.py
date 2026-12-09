@@ -290,14 +290,13 @@ def get_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
     return out
 
 
-def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
+def _fetch(tickers: list[str], period: str, label: str) -> dict[str, pd.DataFrame]:
     parts: dict[str, list[pd.DataFrame]] = {k: [] for k in ("Open", "Close", "High", "Low", "Volume")}
-    tickers = [s + ".NS" for s in symbols]
     for i in range(0, len(tickers), BATCH):
         chunk = tickers[i:i + BATCH]
         for attempt in range(3):
             try:
-                df = yf.download(chunk, period=HISTORY, interval="1d", auto_adjust=True,
+                df = yf.download(chunk, period=period, interval="1d", auto_adjust=True,
                                  progress=False, threads=True, group_by="column")
                 break
             except Exception as e:
@@ -313,14 +312,24 @@ def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
         for k in parts:
             parts[k].append(df[k])
         if (i // BATCH) % 5 == 4 or i + BATCH >= len(tickers):
-            print(f"  prices {min(i + BATCH, len(tickers))}/{len(tickers)}")
+            print(f"  {label} {min(i + BATCH, len(tickers))}/{len(tickers)}")
     out = {}
     for k, frames in parts.items():
         w = pd.concat(frames, axis=1)
         w.columns = [c.removesuffix(".NS") for c in w.columns]
         w = w.loc[:, ~w.columns.duplicated()]
-        w.index = pd.to_datetime(w.index).tz_localize(None).normalize()
         out[k.lower()] = w.groupby(level=0).last().sort_index()
+    return out
+
+
+def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
+    tickers = [s + ".NS" for s in symbols]
+    out = _fetch(tickers, HISTORY, "prices")
+    # Yahoo's long daily histories can lag a day behind for most stocks (on 9 Dec 2026 the 7-year
+    # series had 8 Dec for 741 of 2,430 stocks). Its short-range series is current, so the last
+    # month is fetched again and its prices take precedence.
+    recent = _fetch(tickers, "1mo", "recent prices")
+    out = {k: recent[k].combine_first(out[k]) for k in out}
     tail = out["close"].notna().sum(axis=1).iloc[-4:]
     print("  stocks priced per day: " + ", ".join(f"{d.date()} {int(n)}" for d, n in tail.items()))
     try:   # small public diagnostic so a run's download can be checked without the Actions log
@@ -328,7 +337,7 @@ def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
                                                    "pricedPerDay": {str(d.date()): int(n) for d, n in tail.items()}}))
     except Exception:
         pass
-    valid =out["close"].notna().sum(axis=1) > 0.5 * out["close"].iloc[-60:].notna().sum(axis=1).median()
+    valid = out["close"].notna().sum(axis=1) > 0.5 * out["close"].iloc[-60:].notna().sum(axis=1).median()
     out = {k: v.loc[valid] for k, v in out.items()}
     keep = out["close"].columns[out["close"].notna().any()]
     return {k: v[keep] for k, v in out.items()}
