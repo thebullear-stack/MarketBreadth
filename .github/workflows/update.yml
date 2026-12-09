@@ -2,10 +2,13 @@ name: Update breadth data
 
 on:
   schedule:
-    # 16:30 IST (11:00 UTC), Monday to Friday, after the NSE close
-    - cron: "0 11 * * 1-5"
-    # 18:00 IST backup: GitHub sometimes starts scheduled runs hours late (8 Dec 2026 ran at 03:43 IST)
-    - cron: "30 12 * * 1-5"
+    # GitHub's scheduler is best-effort and drops or delays jobs at :00/:30 most (8 Dec 2026 ran
+    # 11 h late, 9 Dec not at all), so several odd-minute slots. Extra runs are harmless: the build
+    # never publishes older data and Telegram sends once per trading day.
+    - cron: "17 11 * * 1-5"   # 16:47 IST
+    - cron: "43 12 * * 1-5"   # 18:13 IST
+    - cron: "11 15 * * 1-5"   # 20:41 IST
+    - cron: "37 2 * * 2-6"    # 08:07 IST next morning, catch-up
   workflow_dispatch:
     inputs:
       telegram:
@@ -37,8 +40,8 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python build.py
       - name: Send Telegram summary
-        # Only after the scheduled daily run, or a manual run with the box ticked; never on code pushes.
-        if: github.event_name == 'schedule' || inputs.telegram
+        # Any run may send: notify.py sends once per trading day (site/data/notify.json), so the
+        # summary does not depend on GitHub's scheduler. A manual run with the box ticked forces one.
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
