@@ -305,6 +305,11 @@ def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
                 time.sleep(5)
         else:
             continue
+        # Yahoo stamps the latest bar differently from batch to batch (midnight, or the time of the
+        # last trade). Reduce every row to its date and merge same-day rows *before* combining
+        # batches, or one day splits into two half-empty rows that the filter below throws away.
+        df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+        df = df.groupby(level=0).last()
         for k in parts:
             parts[k].append(df[k])
         if (i // BATCH) % 5 == 4 or i + BATCH >= len(tickers):
@@ -315,8 +320,15 @@ def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
         w.columns = [c.removesuffix(".NS") for c in w.columns]
         w = w.loc[:, ~w.columns.duplicated()]
         w.index = pd.to_datetime(w.index).tz_localize(None).normalize()
-        out[k.lower()] = w.sort_index()
-    valid = out["close"].notna().sum(axis=1) > 0.5 * out["close"].iloc[-60:].notna().sum(axis=1).median()
+        out[k.lower()] = w.groupby(level=0).last().sort_index()
+    tail = out["close"].notna().sum(axis=1).iloc[-4:]
+    print("  stocks priced per day: " + ", ".join(f"{d.date()} {int(n)}" for d, n in tail.items()))
+    try:   # small public diagnostic so a run's download can be checked without the Actions log
+        (OUT / "diag.json").write_text(json.dumps({"built": datetime.now(timezone.utc).isoformat(timespec="minutes"),
+                                                   "pricedPerDay": {str(d.date()): int(n) for d, n in tail.items()}}))
+    except Exception:
+        pass
+    valid =out["close"].notna().sum(axis=1) > 0.5 * out["close"].iloc[-60:].notna().sum(axis=1).median()
     out = {k: v.loc[valid] for k, v in out.items()}
     keep = out["close"].columns[out["close"].notna().any()]
     return {k: v[keep] for k, v in out.items()}
