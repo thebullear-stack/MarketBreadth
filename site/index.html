@@ -245,7 +245,7 @@ footer p{max-width:85ch}
   <p class="sub">The Momentum Compass indicator run on every listed stock after the close: a 9-point technical scorecard, the stock's stage, chart patterns (cup, cup with handle, double bottom, flat base, VCP and more) and today's entry signals. Click a score to see the full scorecard; pivots and stops go straight into the position sizer.</p>
   <div class="chips" id="cmpSum"></div>
   <form class="ctrl" id="cmpF">
-    <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option><option value="pocket">Pocket pivot</option><option value="rsNL">RS line new low</option></select></label>
+    <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option><option value="pocket">Pocket pivot</option><option value="rsNL">RS line new low</option><option value="stage2">In Stage 2 uptrend (weekly)</option></select></label>
     <label>Chart pattern<select id="cPat"><option value="">Any</option><option value="_bo">Pattern breakout today</option><option value="_z">In buy zone after a breakout</option><option value="_any">Any pattern</option><option value="cwh">Cup with handle</option><option value="cup">Cup</option><option value="db">Double bottom</option><option value="flat">Flat base</option><option value="base">Consolidation</option><option value="vcp">VCP</option><option value="htf">High tight flag</option><option value="ipo">IPO base</option></select></label>
     <label>Near pivot<select id="cNear"><option value="">Any distance</option><option value="3">Within 3%</option><option value="5">Within 5%</option><option value="10" selected>Within 10%</option><option value="15">Within 15%</option></select></label>
     <label>Score at least<select id="cMin"></select></label>
@@ -514,7 +514,7 @@ function card(){
 function cmpSummary(){
   const C=S.meta.compass,ch=[[C.breakouts,'breakouts (BO)','breakout'],[C.pauses,'tight-pause arrows','pause'],[C.pocket??0,'pocket pivots','pocket'],[C.setups,'contraction setups','setup'],[C.rsNH,'RS line new highs','rsNH'],[C.wTight,'3 weeks tight','wTight']];
   const pn=C.patternsNear||{},pch=[[C.patternBO??0,'pattern breakouts','_bo'],[C.patternZone??0,'in buy zone','_z'],[pn.cwh??0,'cups with handle','cwh'],[pn.cup??0,'cups','cup'],[pn.db??0,'double bottoms','db'],[pn.vcp??0,'VCPs','vcp'],[pn.flat??0,'flat bases','flat'],[pn.htf??0,'high tight flags','htf'],[pn.ipo??0,'IPO bases','ipo']];
-  $('cmpSum').innerHTML=ch.map(c=>`<button type="button" class="chip" data-cf="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+pch.map(c=>`<button type="button" class="chip" data-cp="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+`<span class="chip" style="border:1px solid var(--rule);display:inline-flex;align-items:center"><b>${nf(100*C.stage2/Math.max(C.scored,1),0)}%</b>in Stage 2 · <b style="margin-left:6px">${C.strongCount}</b>strongly favourable</span>`;
+  $('cmpSum').innerHTML=ch.map(c=>`<button type="button" class="chip" data-cf="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+pch.map(c=>`<button type="button" class="chip" data-cp="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+`<button type="button" class="chip" data-cf="stage2"><b>${nf(100*C.stage2/Math.max(C.scored,1),0)}%</b>in Stage 2 (${C.stage2})</button><button type="button" class="chip" data-cmin="${C.strong}"><b>${C.strongCount}</b>strongly favourable</button>`;
   const top=ST().filter(r=>r.breakout||r.pause).length;
   $('hCmp').textContent=top?`Setup scanner: ${C.breakouts} breakout${C.breakouts===1?'':'s'} and ${C.pauses} tight-pause arrow${C.pauses===1?'':'s'} today`:`Setup scanner: ${C.setups} contraction setup${C.setups===1?'':'s'} forming`;
 }
@@ -544,8 +544,9 @@ document.addEventListener('click',e=>{
   if(d.more){full[d.more]=!full[d.more];redraw[d.more]()}
   if(d.mi!==undefined){$('sInd').value=d.mi;momo()}
   if(d.cs){selCmp=d.cs;card();if(innerWidth<900)$('cmpCard').scrollIntoView({behavior:'smooth',block:'start'})}
-  if(d.cf){$('cSig').value=d.cf;$('cPat').value='';full.cmp=false;cmp()}
-  if(d.cp){$('cPat').value=d.cp;$('cSig').value='';if(d.cp==='_bo'||d.cp==='_z')$('cNear').value='';else if(!$('cNear').value)$('cNear').value='10';$('cMin').value='0';full.cmp=false;cmp()}
+  if(d.cf){$('cSig').value=d.cf;$('cPat').value='';$('cMin').value='0';$('cStage').value='';$('cInd').value='';full.cmp=false;cmp()}
+  if(d.cmin){$('cMin').value=d.cmin;$('cSig').value='';$('cPat').value='';$('cStage').value='';$('cInd').value='';full.cmp=false;cmp()}
+  if(d.cp){$('cPat').value=d.cp;$('cSig').value='';$('cStage').value='';$('cInd').value='';if(d.cp==='_bo'||d.cp==='_z')$('cNear').value='';else if(!$('cNear').value)$('cNear').value='10';$('cMin').value='0';full.cmp=false;cmp()}
   if(d.d){period=+d.d;store.set('period',period);document.querySelectorAll('#per button').forEach(x=>x.setAttribute('aria-pressed',x===b));full.log=false;chart();log()}
 });
 $('indCsv').addEventListener('click',()=>download(`breadth-industries-${stamp()}.csv`,csvOf.ind(),'text/csv'));
