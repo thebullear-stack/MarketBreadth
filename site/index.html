@@ -143,6 +143,7 @@ footer p{max-width:85ch}
 .pbox dl{display:grid;grid-template-columns:auto auto;gap:2px 12px;margin:6px 0}
 .pbox dt{color:var(--mute)}.pbox dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .pbox button{min-height:32px;padding:2px 10px;font-size:13px}
+.bse{display:inline-block;padding:0 5px;border-radius:4px;font-size:11px;font-weight:700;color:#fff;background:#6b4bd6;vertical-align:1px}
 .sig{display:inline-block;padding:0 7px;margin:1px 3px 1px 0;border-radius:10px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
 @media(max-width:900px){.grid2,.sizer,.mgrid,.cgrid{grid-template-columns:minmax(0,1fr)}.card{position:static}.rows.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.fig{min-height:340px}.cells{grid-template-columns:repeat(15,minmax(0,1fr))}.row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.8em}table{font-size:13px}th,td{padding:6px 5px}.sizer form{grid-template-columns:minmax(0,1fr)}.lad{grid-template-columns:minmax(0,1fr) 5.5em minmax(0,1fr)}}
@@ -293,7 +294,7 @@ footer p{max-width:85ch}
 </main>
 
 <footer class="band"><div class="wrap">
-  <p><b>Method.</b> <span id="uni">Liquid NSE stocks</span>. Daily prices from Yahoo Finance, adjusted for splits and bonuses; index levels from NSE's daily index file; industries from Yahoo, falling back to NSE's sector. Refreshed after each NSE close. History uses today's list of liquid stocks, so stocks that have since delisted are missing from past counts. The read is a fixed rule: <i>Strong</i> when 60%+ of stocks are above their 50-day average and 1-month highs outnumber lows; <i>Weak</i> when 40% or fewer are above and lows outnumber highs; <i>Improving</i> or <i>Deteriorating</i> when the majority leans one way short of those levels.</p>
+  <p><b>Method.</b> <span id="uni">Liquid NSE stocks</span>. NSE stocks plus companies listed only on BSE. Daily prices from Yahoo Finance, adjusted for splits and bonuses, with any gaps filled from NSE's and BSE's official end-of-day files; index levels from NSE's daily index file; industries from Yahoo, falling back to NSE's sector. Refreshed after each NSE close. History uses today's list of liquid stocks, so stocks that have since delisted are missing from past counts. The read is a fixed rule: <i>Strong</i> when 60%+ of stocks are above their 50-day average and 1-month highs outnumber lows; <i>Weak</i> when 40% or fewer are above and lows outnumber highs; <i>Improving</i> or <i>Deteriorating</i> when the majority leans one way short of those levels.</p>
   <p>Market information, not investment advice. Breadth helps judge risk, not direction. <a href="guide.html">How to use this page</a>.</p>
   <p id="built"></p>
 </div></footer>
@@ -306,7 +307,8 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const nf=(v,d=0)=>v==null||isNaN(v)?'–':Number(v).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const sg=(v,d=1)=>{if(v==null)return '–';const r=+Number(v).toFixed(d);return (r>0?'+':'')+nf(r===0?0:r,d)};
 const fd=(s,o={day:'numeric',month:'short'})=>new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{...o,timeZone:'UTC'});
-const tv=s=>'https://www.tradingview.com/chart/?symbol=NSE:'+encodeURIComponent(s);
+const tvSym=r=>(r.exch==='BSE'?'BSE:':'NSE:')+String(r.symbol).replace(/-BSE$/,'');
+const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tvSym(r));
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('bg2_'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('bg2_'+k,JSON.stringify(v))}catch{}}};
 const PER={125:'6 months',250:'1 year',750:'3 years',1250:'5 years'};
 let B,S,days,period=store.get('period',250),momoInd='';
@@ -405,7 +407,7 @@ function table(id,cols,rows,key){
   $(id).innerHTML=`<thead><tr>${cols.map(c=>`<th${c.l?' class="l"':''}>${c.h}</th>`).join('')}</tr></thead><tbody>${show.map(r=>`<tr>${cols.map(c=>`<td${c.l?` class="l${c.c?' '+c.c:''}"`:''}>${c.f(r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" class="l small">No stocks match these settings.</td></tr>`}</tbody>`;
   const b=document.querySelector(`[data-more="${key}"]`);if(b){b.hidden=rows.length<=LIMIT;b.textContent=full[key]?'Show first 50':`Show all ${rows.length}`}
 }
-const cSym={h:'Stock',l:1,f:r=>`<a href="${tv(r.symbol)}" target="_blank" rel="noopener" title="${esc(r.name)}">${esc(r.symbol)}</a>`};
+const cSym={h:'Stock',l:1,f:r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.name)}">${esc(r.symbol)}</a>${r.exch==='BSE'?' <span class="bse" title="Listed on BSE only">BSE</span>':''}`};
 const cInd={h:'Industry',l:1,c:'ind',f:r=>`<span title="${esc(r.industry)}">${esc(r.industry)}</span>`};
 const cCl={h:'Close',f:r=>nf(r.close,2)};
 const cRs={h:'RS',f:r=>r.rs==null?'–':nf(r.rs)};
@@ -494,7 +496,7 @@ function card(){
     ['Stage analysis (W)',r.stage===2?'Stage 2 – Uptrend':r.stage===4?'Stage 4 – Downtrend':'Not confirmed',r.stage2],
     ['Dow theory (W)',r.dowTrend===1?'Uptrend':r.dowTrend===-1?'Downtrend':'Sideways',r.dow]];
   const [e,s]=entry(r),cond=r.score>=C.strong?'Strongly favourable':r.score>=C.favourable?'Favourable':'Wait';
-  el.innerHTML=`<h3><a href="${tv(r.symbol)}" target="_blank" rel="noopener">${esc(r.symbol)}</a> <span class="small">₹${nf(r.close,2)} ${pc(r.chg)}</span></h3><p class="nm">${esc(r.name)} · ${esc(r.industry)}</p>
+  el.innerHTML=`<h3><a href="${tv(r)}" target="_blank" rel="noopener">${esc(r.symbol)}</a>${r.exch==='BSE'?' <span class="bse">BSE</span>':''} <span class="small">₹${nf(r.close,2)} ${pc(r.chg)}</span></h3><p class="nm">${esc(r.name)} · ${esc(r.industry)}</p>
   <table><tbody>${rows.map(x=>`<tr><td class="l">${x[0]}</td><td class="l">${esc(x[1])}</td><td>${pf(x[2])}</td></tr>`).join('')}
   <tr><td class="l">RS stage (daily)</td><td class="l">${STG[r.rsStage||0]}</td><td>${pf(0,1)}</td></tr>
   <tr><td class="l">RS rating</td><td class="l">${r.rs==null?'–':nf(r.rs)}</td><td>${pf(0,1)}</td></tr></tbody></table>
@@ -524,8 +526,8 @@ const csvOf={
   log:()=>toCsv(days.slice(-period),['date','read','pct50','pct200','nh1m','nl1m','nh3m','nl3m','nh6m','nl6m','nh52','nl52','up4','dn4','up25','dn25','up50','dn50','thrust','adv','dec','stocks']),
   ind:()=>toCsv(S.industries,['industry','stocks','at3m','pct3m','at1m','pct1m','at6m','pct6m','pct50','medR20','medRs'])};
 function toCsv(rows,cols){const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};return [cols.join(','),...rows.map(r=>cols.map(c=>q(r[c])).join(','))].join('\n')}
-const tvList=rows=>rows.map(s=>'NSE:'+s.symbol).join(',');
-function tvGrouped(rows){const g=new Map();rows.forEach(s=>{if(!g.has(s.industry))g.set(s.industry,[]);g.get(s.industry).push('NSE:'+s.symbol)});return [...g.entries()].sort((a,b)=>b[1].length-a[1].length).map(([i,v])=>'###'+i.replace(/,/g,' ')+','+v.join(',')).join(',')}
+const tvList=rows=>rows.map(tvSym).join(',');
+function tvGrouped(rows){const g=new Map();rows.forEach(s=>{if(!g.has(s.industry))g.set(s.industry,[]);g.get(s.industry).push(tvSym(s))});return [...g.entries()].sort((a,b)=>b[1].length-a[1].length).map(([i,v])=>'###'+i.replace(/,/g,' ')+','+v.join(',')).join(',')}
 function flash(btn,t){const o=btn.textContent;btn.textContent=t;setTimeout(()=>btn.textContent=o,1600)}
 async function copy(btn,text){try{await navigator.clipboard.writeText(text);flash(btn,'Copied')}catch{flash(btn,'Copy blocked')}}
 function download(name,text,type){try{const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}catch{}}
@@ -607,7 +609,7 @@ async function load(){
     cmpSummary();cmp();
   }else $('compass').hidden=true;
   const M=S.meta;
-  $('uni').textContent=`Breadth counts ${M.breadthStocks} NSE stocks with a median daily turnover of ₹${M.breadthMinCr} crore or more over 50 sessions; lists and RS ratings cover ${M.listStocks} stocks at ₹${M.listMinCr} crore or more (${M.rated} with a full year of prices are rated)`;
+  $('uni').textContent=`Breadth counts ${M.breadthStocks} stocks${M.bseBreadth?` (${M.bseBreadth} of them listed on BSE only)`:''} with a median daily turnover of ₹${M.breadthMinCr} crore or more over 50 sessions; lists and RS ratings cover ${M.listStocks} stocks${M.bseList?` (${M.bseList} BSE-only)`:''} at ₹${M.listMinCr} crore or more (${M.rated} with a full year of prices are rated)`;
   $('built').textContent=`Data for the close of ${fd(M.asOf,{day:'numeric',month:'long',year:'numeric'})}, built ${M.built}.`;
 }
 load();

@@ -201,13 +201,61 @@ def get(url: str, tries: int = 4) -> requests.Response:
 
 # --------------------------------------------------------------------------- universe
 
+BSE_BHAVCOPY = "https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{d}_F_0000.CSV"
+BSE_HEADERS = {**HEADERS, "Referer": "https://www.bseindia.com/"}
+BSE_GROUPS = {"A", "B", "T", "X", "XT", "Z"}        # main-board equity (not SME M/MT, InvIT IF, debt)
+BSE_PREFILTER_CR = 0.25                             # traded at least this on one of the recent days
+
+
+def bse_bhavcopy(day: pd.Timestamp) -> pd.DataFrame | None:
+    """BSE's official end-of-day file for `day` (None if not published or not reachable)."""
+    try:
+        r = requests.get(BSE_BHAVCOPY.format(d=day.strftime("%Y%m%d")), headers=BSE_HEADERS, timeout=30)
+    except Exception:
+        return None
+    if r.status_code != 200 or not r.text.startswith("TradDt"):
+        return None
+    t = pd.read_csv(io.StringIO(r.text))
+    return t[t["SctySrs"].isin(BSE_GROUPS)].drop_duplicates("TckrSymb")
+
+
+def bse_only(nse_isins: set[str], nse_symbols: set[str]) -> pd.DataFrame:
+    """Companies listed on BSE but not on NSE that traded at least BSE_PREFILTER_CR on one of the
+    last few sessions (the 50-day turnover cut-offs are applied later, as for NSE stocks)."""
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    frames, day = [], pd.Timestamp(ist.date())
+    for _ in range(8):
+        if day.weekday() < 5:
+            t = bse_bhavcopy(day)
+            if t is not None:
+                frames.append(t)
+                if len(frames) == 3:
+                    break
+        day -= timedelta(days=1)
+    if not frames:
+        raise RuntimeError("BSE bhavcopy unavailable")
+    t = pd.concat(frames)
+    t = t[~t["ISIN"].isin(nse_isins)]
+    t = t[~t["FinInstrmNm"].str.upper().str.contains("INVIT|REIT|TRUST|ETF|FUND", regex=True)]
+    peak = (t["TtlTrfVal"] / 1e7).groupby(t["TckrSymb"]).max()
+    t = t.drop_duplicates("TckrSymb").set_index("TckrSymb")
+    t = t.loc[peak[peak >= BSE_PREFILTER_CR].index]
+    code = t.index.to_series()
+    symbol = code.where(~code.isin(nse_symbols), code + "-BSE")    # never clash with an NSE symbol
+    return pd.DataFrame({"symbol": symbol.values, "name": t["FinInstrmNm"].str.strip().values,
+                         "sector": None, "exch": "BSE", "isin": t["ISIN"].values,
+                         "yahoo": (code + ".BO").values, "bse": code.values})
+
+
 def get_universe() -> pd.DataFrame:
     try:
-        eq = pd.read_csv(io.StringIO(get(EQUITY_LIST).text))
-        eq.columns = [c.strip() for c in eq.columns]
-        eq = eq[(eq["SERIES"].str.strip() == "EQ") & ~eq["SYMBOL"].str.startswith("DUMMY")]
+        allnse = pd.read_csv(io.StringIO(get(EQUITY_LIST).text))
+        allnse.columns = [c.strip() for c in allnse.columns]
+        eq = allnse[(allnse["SERIES"].str.strip() == "EQ") & ~allnse["SYMBOL"].str.startswith("DUMMY")]
         uni = pd.DataFrame({"symbol": eq["SYMBOL"].str.strip(),
-                            "name": eq["NAME OF COMPANY"].str.strip()})
+                            "name": eq["NAME OF COMPANY"].str.strip(),
+                            "exch": "NSE", "isin": eq["ISIN NUMBER"].str.strip(),
+                            "yahoo": eq["SYMBOL"].str.strip() + ".NS", "bse": None})
         try:
             sec = pd.read_csv(io.StringIO(get(SECTOR_LIST).text))
             uni = uni.merge(sec[["Symbol", "Industry"]].rename(
@@ -215,23 +263,34 @@ def get_universe() -> pd.DataFrame:
         except Exception as e:
             print(f"  sector list unavailable: {e}")
             uni["sector"] = None
+        try:
+            bse = bse_only(set(allnse["ISIN NUMBER"].str.strip()), set(uni["symbol"]))
+            print(f"  {len(bse)} BSE-only candidates")
+        except Exception as e:
+            print(f"  BSE list unavailable ({e}); using BSE stocks from {UNIVERSE_CACHE.name}")
+            old = pd.read_csv(UNIVERSE_CACHE) if UNIVERSE_CACHE.exists() else pd.DataFrame()
+            bse = old[old.get("exch", pd.Series(dtype=str)) == "BSE"] if "exch" in old else old.iloc[0:0]
+        uni = pd.concat([uni, bse], ignore_index=True)
         uni.to_csv(UNIVERSE_CACHE, index=False)
     except Exception as e:
         print(f"  NSE list unavailable ({e}); using {UNIVERSE_CACHE.name}")
         uni = pd.read_csv(UNIVERSE_CACHE)
+        if "exch" not in uni:
+            uni = uni.assign(exch="NSE", yahoo=uni["symbol"] + ".NS", bse=None)
     return uni.drop_duplicates("symbol").reset_index(drop=True)
 
 
-def yahoo_industry(symbol: str) -> str | None:
-    """Industry from Yahoo's search service. None means the request failed (try again later)."""
+def yahoo_industry(ticker: str) -> str | None:
+    """Industry from Yahoo's search service (ticker like RELIANCE.NS or NSDL.BO). None means the
+    request failed (try again later)."""
     try:
         r = requests.get("https://query2.finance.yahoo.com/v1/finance/search",
-                         params={"q": symbol + ".NS", "quotesCount": 3, "newsCount": 0},
+                         params={"q": ticker, "quotesCount": 3, "newsCount": 0},
                          headers=HEADERS, timeout=20)
         if r.status_code != 200:
             return None
         for q in r.json().get("quotes") or []:
-            if q.get("symbol") == symbol + ".NS":
+            if q.get("symbol") == ticker:
                 ind = q.get("industryDisp") or q.get("industry") or ""
                 return ind.replace("—", " - ").replace("–", " - ").strip()
         return ""          # Yahoo knows no industry for it: remember that, do not ask again
@@ -239,7 +298,7 @@ def yahoo_industry(symbol: str) -> str | None:
         return None
 
 
-def get_industries(symbols: list[str], fallback: pd.Series) -> pd.Series:
+def get_industries(symbols: list[str], fallback: pd.Series, yahoo: dict[str, str]) -> pd.Series:
     """Yahoo industry per symbol, cached in industries.csv so each symbol is looked up once."""
     cache = (pd.read_csv(INDUSTRY_CACHE, dtype=str, keep_default_na=False).set_index("symbol")["industry"]
              if INDUSTRY_CACHE.exists() else pd.Series(dtype=str))
@@ -257,7 +316,7 @@ def get_industries(symbols: list[str], fallback: pd.Series) -> pd.Series:
     with ThreadPoolExecutor(max_workers=4) as pool:      # 4 lookups at a time
         for start in range(0, len(todo), 40):
             chunk = todo[start:start + 40]
-            for s, ind in zip(chunk, pool.map(yahoo_industry, chunk)):
+            for s, ind in zip(chunk, pool.map(yahoo_industry, [yahoo.get(x, x + ".NS") for x in chunk])):
                 if ind is None:
                     fails += 1
                 else:
@@ -278,20 +337,21 @@ def get_industries(symbols: list[str], fallback: pd.Series) -> pd.Series:
 
 # --------------------------------------------------------------------------- prices
 
-def get_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
+def get_prices(tickers: dict[str, str], bse_codes: dict[str, str]) -> dict[str, pd.DataFrame]:
+    """tickers: our symbol -> Yahoo ticker; bse_codes: our symbol -> BSE code (BSE-only stocks)."""
     cache = ROOT / "cache" / f"prices-{datetime.now():%Y%m%d}.pkl"
     if cache.exists():
         cached = pd.read_pickle(cache)
         if "open" in cached:
             print(f"  using today's cached prices ({cache.name})")
             return cached
-    out = _download_prices(symbols)
+    out = _download_prices(tickers, bse_codes)
     cache.parent.mkdir(exist_ok=True)
     pd.to_pickle(out, cache)
     return out
 
 
-def _fetch(tickers: list[str], period: str, label: str) -> dict[str, pd.DataFrame]:
+def _fetch(tickers: list[str], period: str, label: str, rename: dict[str, str]) -> dict[str, pd.DataFrame]:
     parts: dict[str, list[pd.DataFrame]] = {k: [] for k in ("Open", "Close", "High", "Low", "Volume")}
     for i in range(0, len(tickers), BATCH):
         chunk = tickers[i:i + BATCH]
@@ -317,7 +377,7 @@ def _fetch(tickers: list[str], period: str, label: str) -> dict[str, pd.DataFram
     out = {}
     for k, frames in parts.items():
         w = pd.concat(frames, axis=1)
-        w.columns = [c.removesuffix(".NS") for c in w.columns]
+        w.columns = [rename.get(c, c) for c in w.columns]
         w = w.loc[:, ~w.columns.duplicated()]
         out[k.lower()] = w.groupby(level=0).last().sort_index()
     return out
@@ -338,7 +398,19 @@ def nse_bhavcopy(day: pd.Timestamp) -> pd.DataFrame | None:
                          "close": t["ClsPric"], "volume": t["TtlTradgVol"]}).astype(float)
 
 
-def fill_from_nse(out: dict[str, pd.DataFrame], sessions: int = 5) -> tuple[dict, dict]:
+def bse_prices(day: pd.Timestamp, bse_codes: dict[str, str]) -> pd.DataFrame | None:
+    t = bse_bhavcopy(day)
+    if t is None:
+        return None
+    t = t.set_index("TckrSymb")
+    back = {code: sym for sym, code in bse_codes.items() if code in t.index}
+    t = t.loc[list(back)].rename(index=back)
+    return pd.DataFrame({"open": t["OpnPric"], "high": t["HghPric"], "low": t["LwPric"],
+                         "close": t["ClsPric"], "volume": t["TtlTradgVol"]}).astype(float)
+
+
+def fill_from_nse(out: dict[str, pd.DataFrame], bse_codes: dict[str, str] | None = None,
+                  sessions: int = 5) -> tuple[dict, dict]:
     """Fill prices Yahoo left blank in the last few sessions from NSE's bhavcopy (Yahoo dropped
     8 Dec 2026 for about two thirds of stocks overnight). Also adds today's session once NSE has
     published it, if Yahoo has no row for it yet."""
@@ -354,6 +426,10 @@ def fill_from_nse(out: dict[str, pd.DataFrame], sessions: int = 5) -> tuple[dict
         except Exception as e:
             print(f"  bhavcopy {day.date()} unavailable: {e}")
             continue
+        if bse_codes:
+            b = bse_prices(day, bse_codes)
+            if b is not None:
+                nse = b if nse is None else pd.concat([nse, b[~b.index.isin(nse.index)]])
         if nse is None:
             continue
         if day not in out["close"].index:
@@ -365,19 +441,20 @@ def fill_from_nse(out: dict[str, pd.DataFrame], sessions: int = 5) -> tuple[dict
             out[k].loc[day, syms] = nse.loc[syms, k].to_numpy()
         filled[str(day.date())] = int(len(syms))
     if any(filled.values()):
-        print("  filled from NSE bhavcopy: " + ", ".join(f"{d} {n}" for d, n in filled.items() if n))
+        print("  filled from NSE/BSE bhavcopies: " + ", ".join(f"{d} {n}" for d, n in filled.items() if n))
     return out, filled
 
 
-def _download_prices(symbols: list[str]) -> dict[str, pd.DataFrame]:
-    tickers = [s + ".NS" for s in symbols]
-    out = _fetch(tickers, HISTORY, "prices")
+def _download_prices(symbol_tickers: dict[str, str], bse_codes: dict[str, str]) -> dict[str, pd.DataFrame]:
+    rename = {t: s for s, t in symbol_tickers.items()}
+    tickers = list(symbol_tickers.values())
+    out = _fetch(tickers, HISTORY, "prices", rename)
     # Yahoo's long daily histories can lag a day behind for most stocks (on 9 Dec 2026 the 7-year
     # series had 8 Dec for 741 of 2,430 stocks). Its short-range series is current, so the last
     # month is fetched again and its prices take precedence.
-    recent = _fetch(tickers, "1mo", "recent prices")
+    recent = _fetch(tickers, "1mo", "recent prices", rename)
     out = {k: recent[k].combine_first(out[k]) for k in out}
-    out, filled = fill_from_nse(out)
+    out, filled = fill_from_nse(out, bse_codes)
     tail = out["close"].notna().sum(axis=1).iloc[-4:]
     print("  stocks priced per day: " + ", ".join(f"{d.date()} {int(n)}" for d, n in tail.items()))
     try:   # small public diagnostic so a run's download can be checked without the Actions log
@@ -582,7 +659,7 @@ def build_stocks(p: dict[str, pd.DataFrame], uni: pd.DataFrame, in_breadth: set[
     s["turnoverCr"] = ((c * v).iloc[-20:].mean() / 1e7).round(1)
     s["rs"] = rs_rating(p["close"])
     s["breadth"] = s.index.isin(list(in_breadth))
-    s = s.join(uni.set_index("symbol")[["name", "industry", "sector"]], how="inner")
+    s = s.join(uni.set_index("symbol")[["name", "industry", "sector", "exch"]], how="inner")
     s.index.name = "symbol"
     return s[s["close"].notna()].reset_index()
 
@@ -619,9 +696,11 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     print("Universe...")
     uni = get_universe()
-    print(f"  {len(uni)} EQ-series stocks listed")
+    print(f"  {int((uni['exch'] == 'NSE').sum())} NSE EQ-series stocks + {int((uni['exch'] == 'BSE').sum())} BSE-only candidates")
     print("Prices...")
-    p = get_prices(uni["symbol"].tolist())
+    yahoo = dict(zip(uni["symbol"], uni["yahoo"]))
+    bse_codes = {s: c for s, c, e in zip(uni["symbol"], uni["bse"], uni["exch"]) if e == "BSE" and isinstance(c, str)}
+    p = get_prices(yahoo, bse_codes)
     print(f"  {p['close'].shape[1]} with prices x {p['close'].shape[0]} sessions, "
           f"last {p['close'].index[-1].date()}")
     # Before 16:00 IST today's bar is still forming (NSE closes 15:30): leave it out.
@@ -640,11 +719,13 @@ def main() -> None:
 
     list_syms = liquid(p, LIST_MIN_CR)
     breadth_syms = liquid(p, BREADTH_MIN_CR)
-    print(f"  liquid: {len(breadth_syms)} for breadth, {len(list_syms)} for RS and lists")
+    bse_set = set(uni.loc[uni["exch"] == "BSE", "symbol"])
+    print(f"  liquid: {len(breadth_syms)} for breadth ({len(bse_set & set(breadth_syms))} BSE-only), "
+          f"{len(list_syms)} for RS and lists ({len(bse_set & set(list_syms))} BSE-only)")
 
     print("Industries...")
     fallback = uni.set_index("symbol")["sector"]
-    ind = get_industries(list_syms, fallback).replace(INDUSTRY_NAMES)
+    ind = get_industries(list_syms, fallback, yahoo).replace(INDUSTRY_NAMES)
     try:   # NSE's PSU Bank index decides which banks are public sector
         psu = set(pd.read_csv(io.StringIO(get(PSU_BANKS).text))["Symbol"].str.strip())
         ind[(ind == "Banks - Private") & ind.index.isin(list(psu))] = "Banks - PSU"
@@ -695,6 +776,7 @@ def main() -> None:
         "asOf": bo["date"].iloc[-1],
         "built": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "breadthStocks": len(breadth_syms), "listStocks": int(len(stocks)),
+        "bseBreadth": len(bse_set & set(breadth_syms)), "bseList": int((stocks["exch"] == "BSE").sum()),
         "rated": int(stocks["rs"].notna().sum()),
         "breadthMinCr": BREADTH_MIN_CR, "listMinCr": LIST_MIN_CR,
         "lookbacks": LOOKBACKS, "thresholds": THRESHOLDS,
