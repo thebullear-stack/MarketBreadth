@@ -559,6 +559,13 @@ def main() -> None:
     if p["close"].index[-1].date() == ist.date() and ist.hour < 16:
         p = {k: v.iloc[:-1] for k, v in p.items()}
         print(f"  market day not final yet ({ist:%H:%M} IST): using the close of {p['close'].index[-1].date()}")
+    # An incomplete latest day (Yahoo sometimes serves partial data at night) is left out.
+    have = p["close"].notna().sum(axis=1)
+    print(f"  stocks priced: {int(have.iloc[-1])} on {p['close'].index[-1].date()}, "
+          f"{int(have.iloc[-2])} on {p['close'].index[-2].date()}")
+    if have.iloc[-1] < 0.9 * have.iloc[-2]:
+        p = {k: v.iloc[:-1] for k, v in p.items()}
+        print(f"  latest day incomplete: using the close of {p['close'].index[-1].date()}")
     p, adjusted = clean_prices(p)
 
     list_syms = liquid(p, LIST_MIN_CR)
@@ -624,6 +631,16 @@ def main() -> None:
         "adjusted": [e for e in adjusted if e["symbol"] in set(list_syms)],
         "compass": cs,
     }
+    # Never replace newer published data with older data. A late or night-time run can get an
+    # incomplete latest day from Yahoo; that day is then dropped and the build ends a day early.
+    try:
+        published = json.loads((OUT / "breadth.json").read_text(encoding="utf-8"))["meta"]["asOf"]
+    except Exception:
+        published = None
+    if published and meta["asOf"] < published:
+        print(f"NOT updating: this run's data ends {meta['asOf']}, older than the published "
+              f"{published} (incomplete prices from Yahoo). Keeping the published data.")
+        return
     (OUT / "breadth.json").write_text(json.dumps(
         {"meta": meta, "indices": idx, "days": to_records(bo)}, separators=(",", ":")))
     (OUT / "stocks.json").write_text(json.dumps(

@@ -107,10 +107,22 @@ def main() -> int:
     if not token or not chat:
         print("Telegram secrets not set: nothing sent.")
         return 0
-    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
-    if as_of != today and "--force" not in sys.argv:
-        print(f"Data is for {as_of}, not today ({today}): holiday or no update, nothing sent.")
-        return 0
+    # Send once per trading day: only when the data is newer than the last summary sent (a holiday,
+    # a failed update or a second run the same evening sends nothing) and at most 2 days old.
+    marker = DATA / "notify.json"
+    try:
+        last = json.loads(marker.read_text(encoding="utf-8")).get("lastSent")
+    except Exception:
+        last = None
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    age = (ist.date() - datetime.strptime(as_of, "%Y-%m-%d").date()).days
+    if "--force" not in sys.argv:
+        if last and as_of <= last:
+            print(f"Summary for {as_of} already sent (last sent {last}): nothing sent.")
+            return 0
+        if age > 2:
+            print(f"Data is for {as_of}, {age} days old: nothing sent.")
+            return 0
     r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=30,
                       json={"chat_id": chat, "text": text, "parse_mode": "HTML",
                             "disable_web_page_preview": True})
@@ -118,6 +130,8 @@ def main() -> int:
         print(f"Telegram refused the message: {r.status_code} {r.text[:300]}")
         return 1
     print("Summary sent to Telegram.")
+    if "--force" not in sys.argv:
+        marker.write_text(json.dumps({"lastSent": as_of}), encoding="utf-8")
     return 0
 
 
