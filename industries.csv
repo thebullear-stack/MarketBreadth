@@ -37,6 +37,7 @@ AEQUS,Aerospace & Defense
 AEROENTER,Specialty Industrial Machinery
 AEROFLEX,Metal Fabrication
 AEROPLANE,Farm Products
+AERPACE,Steel
 AETHER,Specialty Chemicals
 AFCONS,Engineering & Construction
 AFFLE,Advertising Agencies
@@ -101,6 +102,7 @@ ASIANENE,Oil & Gas Equipment & Services
 ASIANPAINT,Specialty Chemicals
 ASIANTILES,Building Products & Equipment
 ASKAUTOLTD,Auto Parts
+ASMTEC,Information Technology Services
 ASTEC,Agricultural Inputs
 ASTERDM,Medical Care Facilities
 ASTRAL,Building Products & Equipment
@@ -225,6 +227,7 @@ CENTUM,Electronic Components
 CENTURYPLY,Lumber & Wood Production
 CERA,Building Products & Equipment
 CESC,Utilities - Regulated Electric
+CFF,Aerospace & Defense
 CGCL,Credit Services
 CGPOWER,Electrical Equipment & Parts
 CHALET,Lodging
@@ -234,6 +237,7 @@ CHENNPETRO,Oil & Gas Refining & Marketing
 CHOICEIN,Capital Markets
 CHOLAFIN,Credit Services
 CHOLAHLDNG,Credit Services
+CIANAGRO,Packaged Foods
 CIEINDIA,Auto Parts
 CIPLA,Drug Manufacturers - Specialty & Generic
 CLEAN,Specialty Chemicals
@@ -696,6 +700,7 @@ LLOYDSME,Steel
 LMW,Specialty Industrial Machinery
 LODHA,Real Estate - Development
 LOKESHMACH,Specialty Industrial Machinery
+LORDSMARK,Specialty Business Services
 LOTUSDEV,Engineering & Construction
 LT,Engineering & Construction
 LTF,Credit Services
@@ -773,6 +778,7 @@ MOL,Agricultural Inputs
 MOLBIO,Medical Devices
 MOLDTKPAC,Packaging & Containers
 MOMSBELIEF,Medical Care Facilities
+MON100,
 MONARCH,Capital Markets
 MONEYVIEW,Software - Application
 MOSCHIP,Semiconductor Equipment & Materials
@@ -829,6 +835,8 @@ NOCIL,Specialty Chemicals
 NORTHARC,Credit Services
 NPST,Software - Application
 NRBBEARING,Auto Parts
+NSDL,Financial Data & Stock Exchanges
+NSE,Financial Data & Stock Exchanges
 NSLNISP,Steel
 NTPC,Utilities - Regulated Electric
 NTPCGREEN,Utilities - Renewable
@@ -961,6 +969,7 @@ REGAAL,Packaged Foods
 RELAXO,Footwear & Accessories
 RELIANCE,Oil & Gas Refining & Marketing
 RELIGARE,Insurance - Life
+REMAGNET,Electrical Equipment & Parts
 RENTOMOJO,Rental & Leasing Services
 RENUKA,Confectioners
 REPCOHOME,Mortgage Finance
@@ -1143,6 +1152,7 @@ SYNGENE,Diagnostics & Research
 SYRMA,Electronic Components
 TAALTECH,Airports & Air Services
 TALBROAUTO,Auto Parts
+TANFACIND,Specialty Chemicals
 TANLA,Software - Application
 TARC,Real Estate - Development
 TARIL,Electrical Equipment & Parts
@@ -1238,6 +1248,7 @@ UTTAMSUGAR,Confectioners
 V2RETAIL,Apparel Retail
 VADILALIND,Packaged Foods
 VAIBHAVGBL,Luxury Goods
+VALIANT,Communication Equipment
 VALIANTORG,Chemicals
 VAML,Aluminum
 VARMORA,Building Materials
