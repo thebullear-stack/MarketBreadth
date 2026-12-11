@@ -38,7 +38,14 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python build.py
+      - name: Build data
+        # One failed download can crash a build (11 Dec 2026): wait and try once more from scratch.
+        run: |
+          python build.py && exit 0
+          echo "::warning::First build attempt failed; trying once more."
+          rm -rf cache
+          sleep 60
+          python build.py
       - name: Send Telegram summary
         # Any run may send: notify.py sends once per trading day (site/data/notify.json), so the
         # summary does not depend on GitHub's scheduler. A manual run with the box ticked forces one.

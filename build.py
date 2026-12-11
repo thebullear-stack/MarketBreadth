@@ -18,6 +18,7 @@ import zipfile
 import json
 import sys
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -486,7 +487,11 @@ def get_indices(as_of: pd.Timestamp) -> dict:
     out: dict = {"date": None}
     for back in range(7):
         d = as_of - timedelta(days=back)
-        r = get(INDEX_CLOSE.format(d=d.strftime("%d%m%Y")), tries=2)
+        try:
+            r = get(INDEX_CLOSE.format(d=d.strftime("%d%m%Y")))
+        except Exception as e:      # the ticker is not worth losing the day's update for
+            print(f"  index file {d.date()} unavailable: {e}")
+            continue
         if r.status_code == 200 and r.text.startswith("Index Name"):
             t = pd.read_csv(io.StringIO(r.text))
             for name, key in INDICES.items():
@@ -532,11 +537,23 @@ def bench_return(dates: pd.DatetimeIndex, bars: int = 21, name: str = "Nifty Mid
     return None
 
 
-def nifty_history() -> pd.Series:
-    n = yf.download("^NSEI", period=HISTORY, progress=False, auto_adjust=True)
-    c = n["Close"].iloc[:, 0].dropna()
-    c.index = pd.to_datetime(c.index).tz_localize(None).normalize()
-    return c
+def nifty_history(tries: int = 4) -> pd.Series:
+    """Nifty 50 closes for the RS line. If Yahoo keeps failing, an empty series: the RS line
+    signals are then blank for the day, but everything else is still published."""
+    for attempt in range(tries):
+        try:
+            n = yf.download("^NSEI", period=HISTORY, progress=False, auto_adjust=True)
+            c = n["Close"].iloc[:, 0].dropna()
+            if len(c):
+                c.index = pd.to_datetime(c.index).tz_localize(None).normalize()
+                return c
+            print(f"  Nifty history attempt {attempt + 1}: no rows")
+        except Exception as e:
+            print(f"  Nifty history attempt {attempt + 1}: {e}")
+        if attempt < tries - 1:
+            time.sleep(15 * (attempt + 1))
+    print("::warning::Nifty history unavailable: RS line signals are blank in this run")
+    return pd.Series(dtype=float, index=pd.DatetimeIndex([]))
 
 
 # --------------------------------------------------------------------------- metrics
@@ -807,4 +824,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        main()
+    except Exception as e:
+        traceback.print_exc()
+        # Also as a run annotation, which can be read without signing in to GitHub
+        at = " < ".join(f"{f.name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__)[-4:]))
+        print(f"::warning title=build.py crashed::{type(e).__name__}: {str(e)[:300]} at {at}".replace("\n", " "))
+        sys.exit(1)
