@@ -27,6 +27,7 @@ a{color:inherit}
 .bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
 .badge{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:16px;font-weight:600;font-size:14px;background:#1f2a1f;color:#7ee2a2}
 .badge.off{background:#2a2420;color:#f4a77f}
+.badge.stale{background:#3d2a00;color:#ffbf47}.badge.stale .dot{animation:none}
 .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 .badge:not(.off) .dot{animation:p 1.6s infinite}
 @keyframes p{50%{opacity:.25}}
@@ -227,8 +228,7 @@ async function render(){
   const o=cl?closedData():compute(),b=o.b,last=EOD.days.at(cl?-2:-1),asOf=EOD.meta.asOf;
   const p50=b.w50?100*b.a50/b.w50:0,p200=b.w200?100*b.a200/b.w200:0,net=b.h[20]-b.lo[20],thr=b.up25-b.dn25,rd=read(p50,net,thr);
   const today=new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),nowI=new Date(Date.now()+5.5*36e5),dow=nowI.getUTCDay(),live=LIVE.d===today&&LIVE.tick===today&&dow>=1&&dow<=5&&LIVE.hm>='09:14'&&LIVE.hm<='15:36';
-  $('badge').classList.toggle('off',!live);
-  $('badgeT').textContent=live&&!cl?`Live · ${LIVE.hm} IST`:cl?`Market closed · ${fdt(asOf)} close`:`Market closed · last fetch ${LIVE.d} ${LIVE.hm} IST`;
+  BADGE={live:live&&!cl,cl,asOf};badge();
   $('stamp').textContent=cl?`Same figures as the dashboard for ${fdt(asOf)} · ${nf(STK.stocks.length)} stocks · prices fetched ${LIVE.d} ${LIVE.hm} IST`:`${nf(LIVE.n)} stocks priced · reference close ${REFS.asOf}`;
   const ew=b.n?100*b.ew/b.n:0;
   $('tick').innerHTML=(LIVE.idx||[]).map(([n,v,p])=>`<span>${esc(n)} <b>${nf(v,n.includes('VIX')?2:0)}</b> <span class="${(v>=p)!==n.includes('VIX')?'pos':'neg'}">${sg((v/p-1)*100,2)}%</span></span>`).join('')+
@@ -257,6 +257,21 @@ async function render(){
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
+// Status badge, redrawn every 30 s: during market hours it shows how old the data is and turns amber
+// when refreshes have stopped arriving (each one depends on GitHub starting a job, which can run late).
+let BADGE=null;
+function badge(){
+  if(!BADGE||!LIVE||!LIVE.q)return;
+  const n=new Date(Date.now()+5.5*36e5),dw=n.getUTCDay(),m=n.getUTCHours()*60+n.getUTCMinutes();
+  const inS=dw>=1&&dw<=5&&m>=9*60+15&&m<=15*60+30,age=Math.max(0,Math.round((Date.now()-LIVE.t)/6e4));
+  const ago=age<1?'just now':age<60?`${age} min ago`:`${Math.floor(age/60)} h ${age%60} min ago`;
+  const stale=inS&&age>25&&m>=9*60+40;
+  $('badge').classList.toggle('off',!BADGE.live&&!stale);$('badge').classList.toggle('stale',stale);
+  $('badgeT').textContent=stale?(BADGE.live?`Data is ${age} min old · refreshes delayed`:`No live update yet today · last ${fdt(LIVE.d)} ${LIVE.hm} IST`)
+    :BADGE.live?`Live · ${LIVE.hm} IST · ${ago}`:BADGE.cl?`Market closed · ${fdt(BADGE.asOf)} close`:`Market closed · last fetch ${LIVE.d} ${LIVE.hm} IST`;
+  $('badge').title=stale?'Prices refresh every 15 minutes in market hours. Try Refresh now; if it stays old, the fetch job may be failing.':'';
+}
+setInterval(badge,30000);
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';
   try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&s.log.pending)$('head').textContent='Fetching prices (started '+s.log.at.slice(11)+' IST, takes about a minute)…';else if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}
