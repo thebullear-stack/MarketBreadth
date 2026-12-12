@@ -99,6 +99,7 @@ button.row[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transp
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
+th[data-sk]{cursor:pointer;user-select:none}th[data-sk]:hover{color:var(--ink)}th[aria-sort]{color:var(--ink)}th .arr{font-size:10px;margin-left:3px}
 th:first-child,td:first-child,.l{text-align:left}
 td{font-variant-numeric:tabular-nums}
 td.ind{max-width:16em;overflow:hidden;text-overflow:ellipsis}
@@ -470,10 +471,28 @@ $('indPX').addEventListener('click',()=>{indPick=null;industries()});
 document.getElementById('indMode').addEventListener('click',e=>{const b=e.target.closest('[data-im]');if(!b)return;indMode=b.dataset.im;store.set('indMode',indMode);full.ind=false;industries()});
 
 const ST=()=>S.stocks;
+// Sortable columns: click a header to sort the whole list (not only the rows on screen); numbers
+// biggest first, names A-Z; click again to reverse. Values come from what the cell shows.
+const SRT=store.get('sort',{});
+const cellText=h=>String(h).replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
+function sortVal(c,r){
+  const t=cellText(c.f(r));if(t===''||t==='–')return null;if(t==='●')return 1;
+  const m=t.replace(/[,+%×₹\s]/g,'').replace(/−/g,'-');
+  return /^-?\d[\d.]*(\/\d+)?$/.test(m)?parseFloat(m):t.toLowerCase();
+}
+function sortRows(rows,cols,key){
+  const st=SRT[key];if(!st||!cols[st.i])return rows;const c=cols[st.i];
+  const V=rows.map(r=>[sortVal(c,r),r]);
+  return V.sort(([a],[b])=>a==null?(b==null?0:1):b==null?-1:(typeof a==='number'&&typeof b==='number'?(a-b):String(a).localeCompare(String(b)))*st.d).map(x=>x[1]);
+}
+document.addEventListener('click',e=>{const th=e.target.closest('th[data-sk]');if(!th)return;const k=th.dataset.sk,i=+th.dataset.si,o=SRT[k];
+  SRT[k]=o&&o.i===i?{i,d:-o.d}:{i,d:th.dataset.num==='1'?-1:1};store.set('sort',SRT);full[k]=false;(redraw[k]||(()=>{}))()});
 function table(id,cols,rows,key){
+  rows=sortRows(rows,cols,key);
   lists[key]=rows;
   const show=full[key]?rows:rows.slice(0,LIMIT);
-  $(id).innerHTML=`<thead><tr>${cols.map(c=>`<th${c.l?' class="l"':''}>${c.h}</th>`).join('')}</tr></thead><tbody>${show.map(r=>`<tr>${cols.map(c=>`<td${c.l?` class="l${c.c?' '+c.c:''}"`:''}>${c.f(r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" class="l small">No stocks match these settings.</td></tr>`}</tbody>`;
+  const st=SRT[key];
+  $(id).innerHTML=`<thead><tr>${cols.map((c,i)=>{const on=st&&st.i===i,num=!c.l||c===cRs?1:0;return `<th${c.l?' class="l"':''} data-sk="${key}" data-si="${i}" data-num="${num}" title="Sort by ${cellText(c.h)}"${on?` aria-sort="${st.d<0?'descending':'ascending'}"`:''}>${c.h}${on?`<span class="arr">${st.d<0?'▼':'▲'}</span>`:''}</th>`}).join('')}</tr></thead><tbody>${show.map(r=>`<tr>${cols.map(c=>`<td${c.l?` class="l${c.c?' '+c.c:''}"`:''}>${c.f(r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" class="l small">No stocks match these settings.</td></tr>`}</tbody>`;
   const b=document.querySelector(`[data-more="${key}"]`);if(b){b.hidden=rows.length<=LIMIT;b.textContent=full[key]?'Show first 50':`Show all ${rows.length}`}
 }
 const cSym={h:'Stock',l:1,f:r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.name)}">${esc(r.symbol)}</a>${r.exch==='BSE'?' <span class="bse" title="Listed on BSE only">BSE</span>':''}`};

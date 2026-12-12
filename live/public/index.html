@@ -85,6 +85,7 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
+th[data-lt]{cursor:pointer;user-select:none}th[data-lt]:hover{color:var(--ink)}th[aria-sort]{color:var(--ink)}th .arr{font-size:10px;margin-left:3px}
 th:first-child,td:first-child,.l{text-align:left}
 td{font-variant-numeric:tabular-nums}
 td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
@@ -167,12 +168,32 @@ function drawWatch(){
   $('wT').innerHTML=R.length?`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th><th>Off 52W high</th><th>Nearest pivot</th><th>From pivot</th><th>RS</th></tr></thead><tbody>${R.map(s=>{
       if(s.missing)return `<tr><td>${sym(s)}</td><td class="l small wmiss" colspan="8">Not in today's list (below the turnover cut-off or not priced)</td></tr>`;
       const v=piv(s);return `<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.off==null?'–':pc(s.off)}</td><td>${v?`${nf(v.p,2)} <span class="small">${esc(NAMES[v.k]||v.k)}</span>`:'–'}</td><td>${v?pc(s.ltp/v.p-1):'–'}</td><td>${s.rs==null?'–':nf(s.rs)}</td></tr>`}).join('')}</tbody>`:'';
-  $('wS').hidden=false;
+  $('wS').hidden=false;sortT('wT');
 }
 function starAll(){document.querySelectorAll('.star[data-w]').forEach(b=>{const on=WL.has(b.dataset.w);b.setAttribute('aria-pressed',on);b.textContent=on?'★':'☆';b.title=b.ariaLabel=(on?'Remove from':'Add to')+' my stocks'})}
 document.addEventListener('click',e=>{const b=e.target.closest('.star[data-w]');if(!b)return;e.preventDefault();const k=b.dataset.w;WL.has(k)?WL.delete(k):WL.add(k);saveWL();drawWatch();starAll()});
 $('wForm').addEventListener('submit',e=>{e.preventDefault();const v=$('wIn').value.trim().toUpperCase();if(!v)return;
   const ok=O&&O.by[v];$('wMsg').textContent=ok?'':`${v}: not found in today's list`;if(!ok)return;WL.add(v);saveWL();$('wIn').value='';drawWatch();starAll()});
+// Sortable tables: click a header to sort by that column (numbers biggest first, names A-Z; again to
+// reverse). The choice is kept per table and re-applied after every refresh.
+const LS=JSON.parse(localStorage.getItem('bl_sort')||'{}');
+function cellVal(td){
+  if(!td||td.classList.contains('wmiss'))return null;
+  const t=td.textContent.replace(/^[☆★]/,'').replace(/\s+/g,' ').trim();
+  if(t===''||t==='–')return t===''?0:null;if(t==='●')return 1;
+  const m=t.replace(/[,+%×₹\s]/g,'').replace(/−/g,'-');
+  return /^-?\d[\d.]*(\/\d+)?$/.test(m)?parseFloat(m):t.toLowerCase();
+}
+function sortT(id){
+  const T=$(id);if(!T||!T.tHead)return;const st=LS[id];
+  [...T.tHead.rows[0].cells].forEach((th,i)=>{th.dataset.lt=id;th.dataset.li=i;th.title='Sort by '+th.textContent.replace(/[▲▼]/g,'');
+    th.querySelector('.arr')?.remove();th.removeAttribute('aria-sort');
+    if(st&&st.i===i){th.setAttribute('aria-sort',st.d<0?'descending':'ascending');th.insertAdjacentHTML('beforeend',`<span class="arr">${st.d<0?'▼':'▲'}</span>`)}});
+  if(!st||!T.tBodies[0])return;const B=T.tBodies[0],R=[...B.rows];if(R.length<2||R[0].cells.length<2)return;
+  R.map(r=>[cellVal(r.cells[st.i]),r]).sort(([a],[b])=>a==null?(b==null?0:1):b==null?-1:(typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b)))*st.d).forEach(([,r])=>B.append(r));
+}
+document.addEventListener('click',e=>{const th=e.target.closest('th[data-lt]');if(!th)return;const id=th.dataset.lt,i=+th.dataset.li,o=LS[id];
+  const numeric=!th.classList.contains('l')&&i>0;LS[id]=o&&o.i===i?{i,d:-o.d}:{i,d:numeric?-1:1};localStorage.setItem('bl_sort',JSON.stringify(LS));sortT(id)});
 let REFS=null,EOD=null,LIVE=null,STK=null,O=null,PICK=null,IM=localStorage.getItem('bl_indMode')||'h3';
 // Industries: 3M highs = share of stocks at a 3-month high (leadership); Today = average day change
 // (what is moving, near highs or not); All = every industry, ranked by the day's move.
@@ -203,7 +224,7 @@ function pick(k,keep){
   $('pickH').textContent=`${ind?k.slice(2):LBL[k]||k}: ${L.length} stock${L.length===1?'':'s'}`;
   $('pickS').textContent=(ind?(IM==='h3'?'Stocks at a 3-month high first (●). ':'Sorted by the day\'s move; ● = at a 3-month high. '):'')+(O.closed?'Last session, same as the dashboard. ':'')+'Click the bar again to close.';
   $('pickT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th><th>RS</th>${ind?'<th>3M high</th>':''}</tr></thead><tbody>${L.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td>${ind?`<td>${s.h3?'●':''}</td>`:''}</tr>`).join('')||'<tr><td colspan="7" class="l small">None.</td></tr>'}</tbody>`;
-  $('pickP').hidden=false;
+  $('pickP').hidden=false;sortT('pickT');
   if(!keep)$('pickP').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-k]');if(t)pick(t.dataset.k)});
@@ -298,7 +319,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  O=o;pick(PICK,true);drawDay(cl,last);drawWatch();
+  O=o;pick(PICK,true);drawDay(cl,last);drawWatch();['boT','nhT','mvT'].forEach(sortT);
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
