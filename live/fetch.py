@@ -133,7 +133,8 @@ def main() -> int:
             for x, c, n in INDICES:
                 r = next((z for z in d if str(z.get("Token")) == str(c)), None)
                 if r and (r.get("LastRate") or 0) > 0:
-                    idx.append([n, r["LastRate"], r.get("PClose")])
+                    k = 100 if n == "India VIX" and r["LastRate"] < 5 else 1   # 5paisa sends VIX / 100
+                    idx.append([n, round(r["LastRate"] * k, 2), round((r.get("PClose") or 0) * k, 2)])
         except Exception:
             pass
         if not got:

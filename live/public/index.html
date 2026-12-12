@@ -154,9 +154,9 @@ function compute(){
 function render(){
   const o=compute(),b=o.b,last=EOD.days.at(-1);
   const p50=b.w50?100*b.a50/b.w50:0,p200=b.w200?100*b.a200/b.w200:0,net=b.h[20]-b.lo[20],thr=b.up25-b.dn25,rd=read(p50,net,thr);
-  const today=new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),live=LIVE.d===today&&LIVE.tick===today;
+  const today=new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),nowI=new Date(Date.now()+5.5*36e5),dow=nowI.getUTCDay(),live=LIVE.d===today&&LIVE.tick===today&&dow>=1&&dow<=5&&LIVE.hm>='09:14'&&LIVE.hm<='15:36';
   $('badge').classList.toggle('off',!live);
-  $('badgeT').textContent=live?`Live · ${LIVE.hm} IST`:`Market closed · last prices ${LIVE.tick||LIVE.d||'–'}`;
+  $('badgeT').textContent=live?`Live · ${LIVE.hm} IST`:`Market closed · last fetch ${LIVE.d} ${LIVE.hm} IST`;
   $('stamp').textContent=`${nf(LIVE.n)} stocks priced · reference close ${REFS.asOf}`;
   const ew=b.n?100*b.ew/b.n:0;
   $('tick').innerHTML=(LIVE.idx||[]).map(([n,v,p])=>`<span>${esc(n)} <b>${nf(v,n.includes('VIX')?2:0)}</b> <span class="${(v>=p)!==n.includes('VIX')?'pos':'neg'}">${sg((v/p-1)*100,2)}%</span></span>`).join('')+
