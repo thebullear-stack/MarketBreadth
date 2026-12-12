@@ -191,7 +191,8 @@ footer p{max-width:85ch}
 
 <section class="band tight"><div class="wrap panel">
   <h2 id="hInd">Where fresh highs cluster</h2>
-  <p class="sub">Industries ranked by the share of their stocks at a 3-month high today (solid); pale is the share at a 1-month high. Industries with at least three stocks.</p>
+  <div class="tabs" id="indMode" role="group" aria-label="Rank industries by" style="margin:0 0 10px"><button type="button" data-im="h3">3M highs</button><button type="button" data-im="day">Today</button><button type="button" data-im="all">All</button></div>
+  <p class="sub" id="indS"></p>
   <div class="rows two" id="ind"></div>
   <div class="acts"><button data-more="ind">Show all</button><button id="indCsv">Download industries CSV</button><button data-copyg="ind">Copy 3-month highs for TradingView</button><button data-tvg="ind">TradingView file</button></div>
 </div></section>
@@ -391,14 +392,36 @@ function strips(){
   $('h125').textContent=`The last 125 sessions: ${c.Strong||0} strong, ${c.Weak||0} weak`;
 }
 
+// Industry ranking, three views: 3M highs = share of stocks at a 3-month high (leadership);
+// Today = day change of the industry's median stock (one big mover can't carry it), near highs or not;
+// All = every industry, ranked like Today, with both bars.
+let indMode=store.get('indMode','h3');
+const IND_SUB={h3:'Industries ranked by the share of their stocks at a 3-month high today (solid); pale is the share at a 1-month high. Industries with at least three stocks.',
+  day:'Industries ranked by the day change of their median stock, whether near highs or not (one big mover can\'t carry an industry); the bar is the share of stocks up on the day. Industries with at least three stocks.',
+  all:'Every industry with at least three stocks, ranked by the day change of its median stock. Solid: share at a 3-month high; pale: share up on the day.'};
 function industries(){
-  const I=S.industries,top=I.find(i=>i.stocks>=5)||I[0];
-  $('hInd').textContent=top&&top.pct3m>0?`${top.industry} leads, with ${nf(top.pct3m,0)}% of its ${top.stocks} stocks at a 3-month high`:'Where fresh highs cluster';
-  const show=full.ind?I:I.slice(0,20),mx=Math.max(...I.map(i=>i.pct1m),1);
-  $('ind').innerHTML=show.map(i=>`<div class="row" title="${esc(i.industry)}: ${i.at3m} of ${i.stocks} at a 3-month high, ${i.at1m} at a 1-month high, ${nf(i.pct50,0)}% above 50-day"><span class="nm">${esc(i.industry)}</span><span class="bar"><s style="width:${i.pct1m/mx*100}%"></s><i style="width:${i.pct3m/mx*100}%"></i></span><b>${nf(i.pct3m,0)}%</b></div>`).join('');
-  const b=document.querySelector('[data-more="ind"]');b.textContent=full.ind?'Show top 20':`Show all ${I.length}`;
+  const by={};S.stocks.forEach(s=>{const g=by[s.industry]||(by[s.industry]={c:[],up:0});if(s.chg!=null){g.c.push(s.chg);if(s.chg>0)g.up++}});
+  const med=a=>{const x=[...a].sort((p,q)=>p-q),m=x.length>>1;return x.length?(x.length%2?x[m]:(x[m-1]+x[m])/2):0};
+  let I=S.industries.map(i=>{const g=by[i.industry]||{c:[],up:0};return {...i,med:med(g.c),pctUp:g.c.length?100*g.up/g.c.length:0}});
+  document.querySelectorAll('#indMode button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.im===indMode));
+  $('indS').textContent=IND_SUB[indMode];
+  const more=document.querySelector('[data-more="ind"]');
+  if(indMode==='h3'){
+    const top=I.find(i=>i.stocks>=5)||I[0];
+    $('hInd').textContent=top&&top.pct3m>0?`${top.industry} leads, with ${nf(top.pct3m,0)}% of its ${top.stocks} stocks at a 3-month high`:'Where fresh highs cluster';
+    const show=full.ind?I:I.slice(0,20),mx=Math.max(...I.map(i=>i.pct1m),1);
+    $('ind').innerHTML=show.map(i=>`<div class="row" title="${esc(i.industry)}: ${i.at3m} of ${i.stocks} at a 3-month high, ${i.at1m} at a 1-month high, ${nf(i.pct50,0)}% above 50-day"><span class="nm">${esc(i.industry)}</span><span class="bar"><s style="width:${i.pct1m/mx*100}%"></s><i style="width:${i.pct3m/mx*100}%"></i></span><b>${nf(i.pct3m,0)}%</b></div>`).join('');
+  }else{
+    I=I.sort((a,b)=>b.med-a.med||b.pctUp-a.pctUp);
+    const top=I.find(i=>i.stocks>=5)||I[0];
+    $('hInd').textContent=top?`${top.industry} leads the day: median stock ${sg(top.med,2)}%, ${nf(top.pctUp,0)}% of its ${top.stocks} stocks up`:'Industries today';
+    const show=indMode==='all'||full.ind?I:I.slice(0,20);
+    $('ind').innerHTML=show.map(i=>`<div class="row" title="${esc(i.industry)}: median stock ${sg(i.med,2)}%, ${nf(i.pctUp,0)}% of ${i.stocks} up, ${i.at3m} at a 3-month high"><span class="nm">${esc(i.industry)}</span><span class="bar">${indMode==='all'?`<s style="width:${i.pctUp}%"></s><i style="width:${i.pct3m}%"></i>`:`<s style="width:${i.pctUp}%"></s>`}</span><b class="${i.med>=0?'up':'dn'}">${sg(i.med,2)}%</b></div>`).join('');
+  }
+  more.hidden=indMode==='all';more.textContent=full.ind?'Show top 20':`Show all ${I.length}`;
   lists.ind=S.stocks.filter(s=>s.at3m).sort((a,b)=>a.industry.localeCompare(b.industry)||b.rs-a.rs);
 }
+document.getElementById('indMode').addEventListener('click',e=>{const b=e.target.closest('[data-im]');if(!b)return;indMode=b.dataset.im;store.set('indMode',indMode);full.ind=false;industries()});
 
 const ST=()=>S.stocks;
 function table(id,cols,rows,key){
