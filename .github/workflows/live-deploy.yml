@@ -46,10 +46,11 @@ jobs:
           FP_PIN: ${{ secrets.FP_PIN }}
           FP_TOTP_SECRET: ${{ secrets.FP_TOTP_SECRET }}
           LIVE_USERS: ${{ secrets.LIVE_USERS }}
+          GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
         run: |
           python3 - <<'EOF'
           import json, os
-          names = ["FP_USER_KEY", "FP_ENCRYPTION_KEY", "FP_USER_ID", "FP_CLIENT_CODE", "FP_PIN", "FP_TOTP_SECRET", "LIVE_USERS"]
+          names = ["FP_USER_KEY", "FP_ENCRYPTION_KEY", "FP_USER_ID", "FP_CLIENT_CODE", "FP_PIN", "FP_TOTP_SECRET", "LIVE_USERS", "GH_DISPATCH_TOKEN"]
           vals = {k: os.environ[k].strip() for k in names if os.environ.get(k, "").strip()}
           missing = [k for k in names if k not in vals]
           if missing:

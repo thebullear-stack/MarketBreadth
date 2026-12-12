@@ -1,20 +1,16 @@
 // Breadth Live — private intraday version of the NSE Breadth Gauge.
 //
-// Every 15 minutes during market hours (cron) this Worker logs in to 5paisa with the owner's TOTP,
-// fetches live quotes for ~1,300 stocks in batches of 50 and stores them in KV. It does only that:
-// Cloudflare's free plan allows ~10 ms of CPU per run, so all breadth maths happens in the browser
-// (public/index.html) using reference levels the daily GitHub build publishes (data/refs.json).
+// Every 15 minutes during market hours (cron), or when a viewer presses "Refresh now", this Worker
+// starts the GitHub Actions job live-fetch.yml, which fetches 5paisa quotes for ~1,300 stocks and
+// writes them to this Worker's KV store (5paisa's firewall refuses Cloudflare's servers, GitHub's
+// are accepted). The Worker handles sign-in and serves the page; all breadth maths happens in the
+// browser (public/index.html) using reference levels the daily build publishes (data/refs.json).
 //
-// Read-only: this file calls 5paisa's login and market-feed services only, never order services.
-//
-// Secrets (set by the deploy workflow from GitHub secrets): FP_USER_KEY, FP_ENCRYPTION_KEY,
-// FP_USER_ID, FP_CLIENT_CODE, FP_PIN, FP_TOTP_SECRET, LIVE_USERS ("name:code,name2:code2").
+// Secrets (set by the deploy workflow from GitHub secrets): GH_DISPATCH_TOKEN (fine-grained token,
+// this repo only, Actions read/write), FP_TOTP_SECRET + FP_ENCRYPTION_KEY (sign the session cookie),
+// LIVE_USERS ("name:code,name2:code2").
 
-const BASE = "https://Openapi.5paisa.com/VendorsAPI/Service1.svc/";
-const API_UID = "ka7SFqAU6SC";                       // the value 5paisa's own Python SDK sends
-const SITE = "https://thebullear-stack.github.io/MarketBreadth/";
-const INDICES = [["N", 999920000, "Nifty 50"], ["N", 999920005, "Bank Nifty"], ["N", 999920019, "India VIX"]];
-const BATCH = 50;                                    // 5paisa rejects more than 50 scrips per request
+const REPO = "thebullear-stack/MarketBreadth";
 const COOKIE = "bl_session";
 
 // ---------------------------------------------------------------- time
@@ -25,99 +21,22 @@ function ist(d = new Date()) {
 }
 const inSession = (n = ist()) => n.dow >= 1 && n.dow <= 5 && n.mins >= 9 * 60 + 14 && n.mins <= 15 * 60 + 36;
 
-// ---------------------------------------------------------------- TOTP (RFC 6238)
-function base32(s) {
-  const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "", out = [];
-  for (const ch of s.toUpperCase().replace(/[^A-Z2-7]/g, "")) bits += a.indexOf(ch).toString(2).padStart(5, "0");
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
-  return new Uint8Array(out);
-}
-async function totp(secret) {
-  const key = await crypto.subtle.importKey("raw", base32(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  const counter = Math.floor(Date.now() / 30000), msg = new ArrayBuffer(8), view = new DataView(msg);
-  view.setUint32(4, counter);
-  const h = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg)), o = h[19] & 15;
-  const code = ((h[o] & 127) << 24 | h[o + 1] << 16 | h[o + 2] << 8 | h[o + 3]) % 1e6;
-  return String(code).padStart(6, "0");
-}
-
-// ---------------------------------------------------------------- 5paisa
-async function post(url, body, token) {
-  const headers = { "Content-Type": "application/json", Accept: "application/json, */*",
-                    "User-Agent": "python-requests/2.32.3" };
-  if (token) { headers.Authorization = `Bearer ${token}`; headers["5Paisa-API-Uid"] = API_UID; }
-  const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
-  const text = await r.text();
-  try { return JSON.parse(text); } catch {
-    const who = r.headers.get("server") || "?", snip = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90);
-    throw new Error(`5paisa ${r.status} from ${url.split("/").pop()} (server ${who}): ${snip || "empty"}`);
-  }
-}
-
-async function login(env) {
-  const today = ist().date;
-  const cached = await env.KV.get("fp_token", "json");
-  if (cached && cached.d === today) return cached;
-  const a = await post(BASE + "TOTPLogin", { head: { Key: env.FP_USER_KEY },
-    body: { Email_ID: env.FP_CLIENT_CODE, TOTP: await totp(env.FP_TOTP_SECRET), PIN: env.FP_PIN } });
-  if (!a.body || a.body.Status !== 0 || !a.body.RequestToken) throw new Error("TOTP login refused: " + (a.body?.Message || "no request token"));
-  const b = await post(BASE + "GetAccessToken", { head: { Key: env.FP_USER_KEY },
-    body: { RequestToken: a.body.RequestToken, EncryKey: env.FP_ENCRYPTION_KEY, UserId: env.FP_USER_ID } });
-  if (b.body?.Message !== "Success") throw new Error("access token refused: " + (b.body?.Message || "?"));
-  const tok = { t: b.body.AccessToken, c: b.body.ClientCode, d: today };
-  await env.KV.put("fp_token", JSON.stringify(tok), { expirationTtl: 20 * 3600 });
-  return tok;
-}
-
-async function feed(env, tok, items) {
-  const j = await post(BASE + "V1/MarketFeed", {
-    head: { key: env.FP_USER_KEY, requestCode: "5PMF" },
-    body: { ClientCode: tok.c, COUNT: tok.c, MarketFeedData: items, ClientLoginType: 0,
-            LastRequestTime: `/Date(${Math.floor(Date.now() / 1000)})/`, RefreshRate: "H" } }, tok.t);
-  return j.body?.Data || [];
-}
-
-const tickDate = s => { const m = /Date\((\d+)/.exec(s || ""); return m ? ist(new Date(+m[1])).date : null; };
-
-// ---------------------------------------------------------------- refresh
+// ---------------------------------------------------------------- start a fetch on GitHub
+// 5paisa's firewall refuses Cloudflare's servers ("Access Denied"), so prices are fetched by the
+// GitHub Actions workflow live-fetch.yml (live/fetch.py), which writes KV "live" and "live_log".
+// This Worker only starts it, with a fine-grained GitHub token (this repo, Actions read/write).
 async function refresh(env, why) {
-  const started = Date.now(), now = ist();
-  const log = { at: now.date + " " + now.hm, why };
-  try {
-    const codes = await (await fetch(SITE + "data/live_codes.json", { cf: { cacheTtl: 900 } })).json();
-    let tok = await login(env);
-    const q = new Array(codes.codes.length).fill(null);
-    let got = 0, last = null, relogged = false;
-    for (let i = 0; i < codes.codes.length; i += BATCH) {
-      const slice = codes.codes.slice(i, i + BATCH);
-      let data;
-      try { data = await feed(env, tok, slice.map(([x, c]) => ({ Exch: x, ExchType: "C", ScripCode: c }))); }
-      catch (e) { data = []; }
-      if (!data.length && !relogged) {                     // token may have expired: log in again once
-        await env.KV.delete("fp_token"); tok = await login(env); relogged = true;
-        data = await feed(env, tok, slice.map(([x, c]) => ({ Exch: x, ExchType: "C", ScripCode: c })));
-      }
-      const byCode = new Map(data.map(d => [`${d.Exch}${d.Token}`, d]));
-      slice.forEach(([x, c], k) => {
-        const d = byCode.get(`${x}${c}`);
-        if (d && d.LastRate > 0) {
-          q[i + k] = [d.LastRate, d.High, d.Low, d.PClose, d.TotalQty];
-          got++; last = tickDate(d.TickDt) || last;
-        }
-      });
-      await new Promise(r => setTimeout(r, 300));          // stay well under 50 requests a minute
-    }
-    let idx = [];
-    try {
-      const d = await feed(env, tok, INDICES.map(([x, c]) => ({ Exch: x, ExchType: "C", ScripCode: c })));
-      idx = INDICES.map(([x, c, n]) => { const r = d.find(z => String(z.Token) === String(c)); return r && r.LastRate > 0 ? [n, r.LastRate, r.PClose] : null; }).filter(Boolean);
-    } catch { /* indices are optional */ }
-    const live = { t: Date.now(), d: now.date, hm: now.hm, tick: last, refs: codes.asOf, n: got, q, idx };
-    await env.KV.put("live", JSON.stringify(live));
-    Object.assign(log, { ok: true, priced: got, of: codes.codes.length, tick: last, idx: idx.length, ms: Date.now() - started });
-  } catch (e) {
-    Object.assign(log, { ok: false, error: String(e.message || e).slice(0, 200), ms: Date.now() - started });
+  const now = ist(), at = now.date + " " + now.hm;
+  let log;
+  if (!env.GH_DISPATCH_TOKEN) log = { at, why, ok: false, error: "GH_DISPATCH_TOKEN secret missing: add it in GitHub, then run Deploy Breadth Live" };
+  else {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/live-fetch.yml/dispatches`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`, Accept: "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "breadth-live-worker", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: "main", inputs: { why } }) });
+    log = r.status === 204 ? { at, why, pending: true }
+      : { at, why, ok: false, error: `GitHub refused to start the fetch: HTTP ${r.status} ${(await r.text()).slice(0, 120)}` };
   }
   await env.KV.put("live_log", JSON.stringify(log));
   return log;

@@ -1,0 +1,49 @@
+name: Breadth Live fetch
+
+# Started by the Breadth Live Worker every 15 minutes in market hours and by its "Refresh now"
+# button (5paisa refuses requests from Cloudflare's servers, so prices are fetched here).
+# Fetches live quotes from 5paisa and writes them to the Worker's KV store. ~1 minute.
+on:
+  workflow_dispatch:
+    inputs:
+      why:
+        description: "Who or what started this run"
+        required: false
+        default: "manual run"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: live
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: live/requirements.txt
+      - run: pip install -q -r live/requirements.txt
+      - name: Fetch live prices
+        env:
+          WHY: ${{ inputs.why }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FP_APP_NAME: ${{ secrets.FP_APP_NAME }}
+          FP_APP_SOURCE: ${{ secrets.FP_APP_SOURCE }}
+          FP_USER_ID: ${{ secrets.FP_USER_ID }}
+          FP_PASSWORD: ${{ secrets.FP_PASSWORD }}
+          FP_USER_KEY: ${{ secrets.FP_USER_KEY }}
+          FP_ENCRYPTION_KEY: ${{ secrets.FP_ENCRYPTION_KEY }}
+          FP_CLIENT_CODE: ${{ secrets.FP_CLIENT_CODE }}
+          FP_PIN: ${{ secrets.FP_PIN }}
+          FP_TOTP_SECRET: ${{ secrets.FP_TOTP_SECRET }}
+        run: python live/fetch.py

@@ -188,7 +188,7 @@ function render(){
 
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';
-  try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}
+  try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&s.log.pending)$('head').textContent='Fetching prices (started '+s.log.at.slice(11)+' IST, takes about a minute)…';else if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}
   return false}return true}
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
@@ -196,8 +196,8 @@ async function start(){
   setInterval(async()=>{try{const t=LIVE&&LIVE.t;if(await loadLive()&&LIVE.t!==t){if(LIVE.refs!==REFS.asOf)REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());render()}}catch{}},60000);
 }
 $('refresh').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Refreshing…';
-  try{const r=await getJSON('/api/refresh',{method:'POST'});b.textContent=r.queued?'Fetching (≈20 s)…':'Just refreshed';
-    setTimeout(async()=>{if(await loadLive())render();b.textContent='Refresh now';b.disabled=false},r.queued?22000:3000)}catch{b.textContent='Refresh now';b.disabled=false}});
+  try{const r=await getJSON('/api/refresh',{method:'POST'});b.textContent=r.queued?'Fetching (≈1 min)…':'Just refreshed';if(r.queued&&!LIVE.q)loadLive();
+    setTimeout(async()=>{if(await loadLive())render();b.textContent='Refresh now';b.disabled=false},r.queued?75000:3000)}catch{b.textContent='Refresh now';b.disabled=false}});
 start();
 }
 </script>
