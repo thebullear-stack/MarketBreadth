@@ -1,0 +1,12 @@
+{
+ "ran": "2026-12-12T08:27+00:00",
+ "steps": [
+  {
+   "step": "secrets present",
+   "ok": false,
+   "missing": [
+    "FP_TOTP_SECRET"
+   ]
+  }
+ ]
+}
