@@ -61,6 +61,9 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 .dayC .grid{stroke:var(--rule);stroke-width:1}.dayC .zero{stroke:var(--mute);stroke-width:1}.dayC .ref{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
 .dayC .cur{stroke:var(--mute);stroke-width:1}
 @media(max-width:900px){.dayG{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.star{font:inherit;font-size:15px;line-height:1;border:0;background:none;padding:0 4px 0 0;cursor:pointer;color:var(--mute);vertical-align:-1px}.star[aria-pressed=true]{color:var(--acc)}
+.wadd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.wadd input{font:inherit;font-size:15px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);width:14em}
+.wadd button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
 .rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
@@ -98,6 +101,10 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 <main>
 <section class="band"><div class="wrap">
   <div class="note" id="note" hidden></div>
+  <div class="panel" id="wP" style="margin-bottom:20px"><h2 id="wH">My stocks</h2>
+    <p class="sub" id="wS">Your own watchlist, kept in this browser. Tap ☆ next to any stock on this page, or add one by symbol.</p>
+    <form class="wadd" id="wForm" autocomplete="off"><input id="wIn" list="wList" placeholder="Symbol, e.g. RELIANCE" aria-label="Add a stock by symbol"><datalist id="wList"></datalist><button type="submit">Add</button><span class="small" id="wMsg"></span></form>
+    <div class="scroll"><table id="wT"></table></div></div>
   <div class="panel" id="dayP" hidden style="margin-bottom:20px"><h2 id="dayH">Breadth through the day</h2>
     <p class="sub">One point per 15-minute refresh since 9:15. Move across a chart (or tap it) to read a time; the readout shows all four at that moment.</p>
     <div class="dayR" id="dayR" aria-live="polite"></div><div class="dayG" id="dayG"></div></div>
@@ -139,7 +146,24 @@ const nf=(v,d=0)=>v==null||isNaN(v)?'–':Number(v).toLocaleString('en-IN',{mini
 const sg=(v,d=1)=>{if(v==null||isNaN(v))return '–';const r=+Number(v).toFixed(d);return (r>0?'+':'')+nf(r===0?0:r,d)};
 const pc=v=>v==null?'–':`<span class="${v>=0?'up':'dn'}">${sg(v*100)}%</span>`;
 const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent((r.x==='B'?'BSE:':'NSE:')+String(r.s).replace(/-BSE$/,''));
-const sym=r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
+const sym=r=>`<button type="button" class="star" data-w="${esc(r.s)}" aria-pressed="${WL.has(r.s)}" aria-label="${WL.has(r.s)?'Remove from':'Add to'} my stocks" title="${WL.has(r.s)?'Remove from':'Add to'} my stocks">${WL.has(r.s)?'★':'☆'}</button><a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
+// My stocks: a watchlist kept in this browser (localStorage), so each viewer has their own.
+const WL=new Set(JSON.parse(localStorage.getItem('bl_watch')||'[]'));
+const saveWL=()=>localStorage.setItem('bl_watch',JSON.stringify([...WL]));
+function drawWatch(){
+  if(!O)return;
+  const R=[...WL].map(k=>O.by[k]||{s:k,missing:1}).sort((a,b)=>(b.chg??-9)-(a.chg??-9));
+  $('wH').textContent=R.length?`My stocks: ${R.length}`:'My stocks';
+  const piv=s=>{const c=(s.pivs||[]).filter(x=>x[1]).sort((a,b)=>Math.abs(s.ltp/a[1]-1)-Math.abs(s.ltp/b[1]-1))[0];return c?{k:c[0],p:c[1]}:null};
+  $('wT').innerHTML=R.length?`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th><th>Off 52W high</th><th>Nearest pivot</th><th>From pivot</th><th>RS</th></tr></thead><tbody>${R.map(s=>{
+      if(s.missing)return `<tr><td>${sym(s)}</td><td class="l small" colspan="8">Not in today's list (below the turnover cut-off or not priced)</td></tr>`;
+      const v=piv(s);return `<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.off==null?'–':pc(s.off)}</td><td>${v?`${nf(v.p,2)} <span class="small">${esc(NAMES[v.k]||v.k)}</span>`:'–'}</td><td>${v?pc(s.ltp/v.p-1):'–'}</td><td>${s.rs==null?'–':nf(s.rs)}</td></tr>`}).join('')}</tbody>`:'';
+  $('wS').hidden=false;
+}
+function starAll(){document.querySelectorAll('.star[data-w]').forEach(b=>{const on=WL.has(b.dataset.w);b.setAttribute('aria-pressed',on);b.textContent=on?'★':'☆';b.title=b.ariaLabel=(on?'Remove from':'Add to')+' my stocks'})}
+document.addEventListener('click',e=>{const b=e.target.closest('.star[data-w]');if(!b)return;e.preventDefault();const k=b.dataset.w;WL.has(k)?WL.delete(k):WL.add(k);saveWL();drawWatch();starAll()});
+$('wForm').addEventListener('submit',e=>{e.preventDefault();const v=$('wIn').value.trim().toUpperCase();if(!v)return;
+  const ok=O&&O.by[v];$('wMsg').textContent=ok?'':`${v}: not found in today's list`;if(!ok)return;WL.add(v);saveWL();$('wIn').value='';drawWatch();starAll()});
 let REFS=null,EOD=null,LIVE=null,STK=null,O=null,PICK=null,IM=localStorage.getItem('bl_indMode')||'h3';
 // Industries: 3M highs = share of stocks at a 3-month high (leadership); Today = average day change
 // (what is moving, near highs or not); All = every industry, ranked by the day's move.
@@ -195,9 +219,10 @@ function closedData(){
   REFS.rows.forEach((a,i)=>{const z=(LIVE.q||[])[i];if(z)lv[a[0]]=z});
   const b={n:0,ew:0,a50:L.above50,w50:L.with50,a200:L.above200,w200:L.with200,up4:L.up4,dn4:L.dn4,up25:L.up25,dn25:L.dn25,adv:L.adv,dec:L.dec,
     h:{20:L.nh1m,62:L.nh3m,125:L.nh6m,251:L.nh52},lo:{20:L.nl1m,62:L.nl3m,125:L.nl6m,251:L.nl52}};
-  const out={b,bo:[],nh:[],mv:[],ind:new Map(),W:W4,closed:true,L:{}},add=(k,s)=>(out.L[k]=out.L[k]||[]).push(s);
+  const out={b,bo:[],nh:[],mv:[],ind:new Map(),W:W4,closed:true,L:{},by:{}},add=(k,s)=>(out.L[k]=out.L[k]||[]).push(s);
   S.forEach(t=>{
-    const s={s:t.symbol,x:t.exch==='BSE'?'B':'N',n:t.name,i:t.industry,ltp:t.close,chg:(t.chg||0)/100,pace:null,rs:t.rs,score:t.score,hi:lv[t.symbol]?lv[t.symbol][1]:null,h3:!!t.at3m};
+    const s={s:t.symbol,x:t.exch==='BSE'?'B':'N',n:t.name,i:t.industry,ltp:t.close,chg:(t.chg||0)/100,pace:null,rs:t.rs,score:t.score,hi:lv[t.symbol]?lv[t.symbol][1]:null,h3:!!t.at3m,
+      off:t.offHigh!=null?-t.offHigh/100:null,pivs:[...(t.pats||[]).filter(x=>x.s==='f').map(x=>[x.k,x.p]),...(t.setup&&t.pivot?[['setup',t.pivot]]:[])]};
     if(t.breadth){b.n++;b.ew+=s.chg;
       [[20,'at1m','lo1m'],[62,'at3m','lo3m'],[125,'at6m','lo6m'],[251,'at52','lo52']].forEach(([n,a,z])=>{if((t.sessions??99)<20)return;if(t[a])add('h'+n,s);if(t[z])add('l'+n,s)});
       if(t.chg>=4)add('up4',s);if(t.chg<=-4)add('dn4',s);if(t.r20>=25)add('up25',s);if(t.r20<=-25)add('dn25',s)}
@@ -205,20 +230,20 @@ function closedData(){
     (t.pats||[]).forEach(x=>{if(x.s==='bo')out.bo.push({...s,k:x.k,piv:x.p,pace:x.vx})});
     if(t.breakout&&t.pivot)out.bo.push({...s,k:'setup',piv:t.pivot});
     if(t.at52)out.nh.push(s);
-    out.mv.push(s);
+    out.mv.push(s);out.by[s.s]=s;
     const g=out.ind.get(t.industry)||{n:0,up:0,h3:0,c:[]};g.n++;g.c.push(s.chg);if(s.chg>0)g.up++;if(t.at3m)g.h3++;out.ind.set(t.industry,g);
   });
   return out;
 }
 
 function compute(){
-  const R=rows(),q=LIVE.q||[],L={},add=(k,s)=>(L[k]=L[k]||[]).push(s),out={L,b:{n:0,a50:0,w50:0,a200:0,w200:0,up4:0,dn4:0,up25:0,dn25:0,adv:0,dec:0,ew:0,h:{},lo:{}},bo:[],nh:[],mv:[],ind:new Map()};
+  const R=rows(),q=LIVE.q||[],L={},add=(k,s)=>(L[k]=L[k]||[]).push(s),out={L,by:{},b:{n:0,a50:0,w50:0,a200:0,w200:0,up4:0,dn4:0,up25:0,dn25:0,adv:0,dec:0,ew:0,h:{},lo:{}},bo:[],nh:[],mv:[],ind:new Map()};
   const W=W4;W.forEach(([n])=>{out.b.h[n]=0;out.b.lo[n]=0});
   const [hh,mm]=(LIVE.hm||'15:30').split(':').map(Number),frac=Math.min(1,Math.max(.05,((hh*60+mm)-(9*60+15))/375));
   R.forEach((r,i)=>{
     const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty]=z;
     const base=(pcq&&r.pc&&Math.abs(pcq/r.pc-1)>.005)?pcq:(r.pc||pcq);const chg=ltp/base-1;
-    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace,h3:r.h62!=null&&hi>=r.h62};add('i:'+r.i,s);
+    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace,h3:r.h62!=null&&hi>=r.h62,off:r.h251?ltp/Math.max(r.h251,hi||0)-1:null,pivs:[...(r.pats||[]),...(r.sp?[['setup',r.sp]]:[])]};add('i:'+r.i,s);
     if(r.b){const b=out.b;b.n++;b.ew+=chg;if(chg>0)b.adv++;else if(chg<0)b.dec++;
       if(r.s49){b.w50++;if(ltp>r.s49/49)b.a50++}if(r.s199){b.w200++;if(ltp>r.s199/199)b.a200++}
       if(chg>=.04){b.up4++;add('up4',s)}if(chg<=-.04){b.dn4++;add('dn4',s)}
@@ -227,7 +252,7 @@ function compute(){
     (r.pats||[]).forEach(([k,p])=>{if(hi>p)out.bo.push({...s,k,piv:p})});
     if(r.sp&&hi>r.sp)out.bo.push({...s,k:'setup',piv:r.sp,stop:r.ss});
     if(r.h251!=null&&hi>=r.h251)out.nh.push(s);
-    out.mv.push(s);
+    out.mv.push(s);out.by[s.s]=s;
     const g=out.ind.get(r.i)||{n:0,up:0,h3:0,c:[]};g.n++;g.c.push(chg);if(chg>0)g.up++;if(r.h62!=null&&hi>=r.h62)g.h3++;out.ind.set(r.i,g);
   });
   out.W=W;return out;
@@ -264,7 +289,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  O=o;pick(PICK,true);drawDay(cl,last);
+  O=o;pick(PICK,true);drawDay(cl,last);drawWatch();
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
@@ -337,6 +362,7 @@ async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(
   return false}return true}
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
+    $('wList').innerHTML=REFS.rows.map(a=>`<option value="${esc(a[0])}">${esc(a[5]||'')}</option>`).join('');
     if(await loadLive())await render();}catch(e){$('head').textContent='Could not load data: '+e.message}
   setInterval(async()=>{try{const t=LIVE&&LIVE.t;if(await loadLive()&&LIVE.t!==t){if(LIVE.refs!==REFS.asOf){REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());EOD=await getJSON(SITE+'data/breadth.json?v='+Date.now());STK=null}await render()}}catch{}},60000);
 }
