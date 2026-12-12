@@ -134,6 +134,7 @@ footer p{max-width:85ch}
 .card td:last-child{width:4.2em}
 .pf{display:inline-block;min-width:3.6em;text-align:center;padding:1px 6px;border-radius:4px;font-size:12px;font-weight:700;color:#fff}
 .pf.p{background:var(--up)}.pf.f{background:var(--dn)}.pf.i{background:var(--mute)}
+#cmpT tbody tr{cursor:pointer}#cmpT tbody tr:hover td{background:color-mix(in srgb,var(--ink) 4%,transparent)}#cmpT tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#cmpT tr.selrow td:first-child{box-shadow:inset 3px 0 var(--acc)}
 .scb{min-height:30px;padding:2px 10px;border-radius:4px;font-weight:700;font-variant-numeric:tabular-nums;border:0;color:#0b0b0c}
 .cond{margin-top:10px;padding:10px 12px;border-radius:6px;font-weight:600;color:#0b0b0c}
 .pat{display:inline-block;padding:0 7px;margin:1px 3px 1px 0;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap;background:color-mix(in srgb,var(--ink) 9%,transparent)}
@@ -254,7 +255,7 @@ footer p{max-width:85ch}
 
 <section class="band tight" id="compass"><div class="wrap panel">
   <h2 id="hCmp">Setup scanner</h2>
-  <p class="sub">The Momentum Compass indicator run on every listed stock after the close: a 9-point technical scorecard, the stock's stage, chart patterns (cup, cup with handle, double bottom, flat base, VCP and more) and today's entry signals. Click a score to see the full scorecard; pivots and stops go straight into the position sizer.</p>
+  <p class="sub">The Momentum Compass indicator run on every listed stock after the close: a 9-point technical scorecard, the stock's stage, chart patterns (cup, cup with handle, double bottom, flat base, VCP and more) and today's entry signals. Click a score or a row to see the full scorecard; pivots and stops go straight into the position sizer.</p>
   <div class="chips" id="cmpSum"></div>
   <form class="ctrl" id="cmpF">
     <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option><option value="pocket">Pocket pivot</option><option value="rsNL">RS line new low</option><option value="stage2">In Stage 2 uptrend (weekly)</option></select></label>
@@ -552,6 +553,7 @@ function card(){
   const r=ST().find(x=>x.symbol===selCmp),el=$('cmpCard');
   if(!r){el.innerHTML='<p class="small">No stock selected.</p>';return}
   store.set('cmpSel',selCmp);
+  document.querySelectorAll('#cmpT tbody tr').forEach(tr=>{const b=tr.querySelector('[data-cs]');tr.classList.toggle('selrow',!!b&&b.dataset.cs===selCmp)});
   const C=S.meta.compass,pf=(p,i)=>`<span class="pf ${i?'i':p?'p':'f'}">${i?'INFO':p?'PASS':'FAIL'}</span>`,yn=b=>b?'✓':'✗';
   const rows=[
     ['Momentum',r.rsi==null?'N/A':`${r.rsi>=70?'Very strong':r.rsi>=55?'Strong':'Weak'} (RSI ${nf(r.rsi,0)})`,r.momentum],
@@ -619,6 +621,8 @@ document.addEventListener('click',e=>{
   if(d.cp){$('cPat').value=d.cp;$('cSig').value='';$('cStage').value='';$('cInd').value='';if(d.cp==='_bo'||d.cp==='_z')$('cNear').value='';else if(!$('cNear').value)$('cNear').value='10';$('cMin').value='0';full.cmp=false;cmp()}
   if(d.d){period=+d.d;store.set('period',period);document.querySelectorAll('#per button').forEach(x=>x.setAttribute('aria-pressed',x===b));full.log=false;chart();log()}
 });
+// Scanner: a click anywhere on a row (not on its links or buttons) shows that stock's scorecard.
+$('cmpT').addEventListener('click',e=>{if(e.target.closest('a,button'))return;const tr=e.target.closest('tbody tr'),b=tr&&tr.querySelector('[data-cs]');if(b)b.click()});
 $('indCsv').addEventListener('click',()=>download(`breadth-industries-${stamp()}.csv`,csvOf.ind(),'text/csv'));
 
 /* position sizer */
