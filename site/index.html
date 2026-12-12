@@ -67,6 +67,7 @@ svg text{font:13px Geist,system-ui,sans-serif;fill:var(--mute);paint-order:strok
 .lb{display:flex;align-items:center;gap:6px;height:22px}
 .lb.l{flex-direction:row-reverse}
 .lb i{display:block;height:16px;border-radius:2px;min-width:2px}
+.lb[data-lk]{cursor:pointer;border-radius:4px}.lb[data-lk]:hover,.lb.sel{outline:2px solid var(--acc);outline-offset:2px}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
 .cells{display:grid;grid-template-columns:repeat(25,minmax(0,1fr));gap:2px}
 .cells div{aspect-ratio:1;border-radius:2px}
@@ -174,7 +175,7 @@ footer p{max-width:85ch}
 <section class="band tight"><div class="wrap grid2">
   <div class="panel col">
     <h2 id="hLad">Fresh highs against fresh lows</h2>
-    <p class="sub">Stocks whose intraday high (right) or low (left) today went past the extreme of each window, and today's big movers.</p>
+    <p class="sub">Stocks whose intraday high (right) or low (left) today went past the extreme of each window, and today's big movers. Click a bar to see the stocks.</p>
     <div class="lad" id="lad"></div>
     <h3>Thrust by month</h3>
     <p class="small" style="margin:0 0 8px">Average daily thrust (stocks up 25%+ in 20 sessions minus those down 25%+), with the month's highest count each way on any one day.</p>
@@ -187,6 +188,11 @@ footer p{max-width:85ch}
     <div class="thr" id="thr"></div>
     <div class="axisNote" id="thrNote"></div>
   </div>
+</div></section>
+<section class="band tight" id="ladP" hidden><div class="wrap panel">
+  <h2 id="ladPH"></h2><p class="sub" id="ladPS"></p>
+  <div class="scroll"><table id="ladT"></table></div>
+  <div class="acts"><button data-more="ladp">Show all</button><button data-csv="ladp">Download CSV</button><button data-copy="ladp">Copy for TradingView</button><button data-tv="ladp">TradingView file</button><button type="button" id="ladPX">Close</button></div>
 </div></section>
 
 <section class="band tight"><div class="wrap panel">
@@ -318,7 +324,7 @@ const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tvSy
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('bg2_'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('bg2_'+k,JSON.stringify(v))}catch{}}};
 const PER={125:'6 months',250:'1 year',750:'3 years',1250:'5 years'};
 let B,S,days,period=store.get('period',250),momoInd='';
-const lists={scan:[],near:[],rs:[],ind:[],indp:[]},full={scan:false,near:false,rs:false,log:false,ind:false,indp:false};
+const lists={scan:[],near:[],rs:[],ind:[],indp:[],ladp:[]},full={scan:false,near:false,rs:false,log:false,ind:false,indp:false,ladp:false};
 const LIMIT=50;
 
 function ticker(){
@@ -374,13 +380,33 @@ function chart(){
 
 function ladder(){
   const L=days.at(-1);
-  const R=[['1 month',L.nh1m,L.nl1m],['3 months',L.nh3m,L.nl3m],['6 months',L.nh6m,L.nl6m],['52 weeks',L.nh52,L.nl52],['4%+ today',L.up4,L.dn4],['25%+ in 20 sessions',L.up25,L.dn25],['50%+ in 20 sessions',L.up50,L.dn50]];
+  const R=[['1 month',L.nh1m,L.nl1m,'1m'],['3 months',L.nh3m,L.nl3m,'3m'],['6 months',L.nh6m,L.nl6m,'6m'],['52 weeks',L.nh52,L.nl52,'52'],['4%+ today',L.up4,L.dn4,'4'],['25%+ in 20 sessions',L.up25,L.dn25,'25'],['50%+ in 20 sessions',L.up50,L.dn50,'50']];
   const mx=Math.max(...R.flatMap(r=>[r[1],r[2]]),1);
   $('lad').innerHTML=`<span class="hd" style="text-align:right">Lows / down</span><span></span><span class="hd">Highs / up</span>`+
-    R.map(r=>`<div class="lb l"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
+    R.map(r=>`<div class="lb l${ladPick==='l'+r[3]?' sel':''}" data-lk="l${r[3]}" title="Show these stocks"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb${ladPick==='h'+r[3]?' sel':''}" data-lk="h${r[3]}" title="Show these stocks"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
   const hl=L.nh1m+L.nh3m+L.nh6m+L.nh52,ll=L.nl1m+L.nl3m+L.nl6m+L.nl52;
   $('hLad').textContent=hl>=ll?`Fresh highs outnumber fresh lows ${nf(hl/Math.max(ll,1),1)} to 1`:`Fresh lows outnumber fresh highs ${nf(ll/Math.max(hl,1),1)} to 1`;
 }
+// Click a ladder bar: the breadth stocks behind it (flags from stocks.json; counts can differ by a
+// stock or two for very new listings, which the daily count leaves out until 20 sessions).
+let ladPick=null;
+const LADS={
+  h1m:['New 1-month highs',s=>s.at1m,1],h3m:['New 3-month highs',s=>s.at3m,1],h6m:['New 6-month highs',s=>s.at6m,1],h52:['New 52-week highs',s=>s.at52,1],
+  l1m:['New 1-month lows',s=>s.lo1m,-1],l3m:['New 3-month lows',s=>s.lo3m,-1],l6m:['New 6-month lows',s=>s.lo6m,-1],l52:['New 52-week lows',s=>s.lo52,-1],
+  h4:['Up 4% or more today',s=>s.chg>=4,1],l4:['Down 4% or more today',s=>s.chg<=-4,-1],
+  h25:['Up 25%+ in 20 sessions',s=>s.r20>=25,2],l25:['Down 25%+ in 20 sessions',s=>s.r20<=-25,-2],
+  h50:['Up 50%+ in 20 sessions',s=>s.r20>=50,2],l50:['Down 50%+ in 20 sessions',s=>s.r20<=-50,-2]};
+function ladList(){
+  if(!ladPick||!LADS[ladPick]){$('ladP').hidden=true;return}
+  const [t,f,o]=LADS[ladPick],by=Math.abs(o)===2?'r20':'chg';
+  const win=Math.abs(o)===1&&!/[hl]4$/.test(ladPick),R=S.stocks.filter(s=>s.breadth&&f(s)&&(!win||(s.sessions??99)>=20)).sort((a,b)=>Math.sign(o)*((b[by]??-1e9*Math.sign(o))-(a[by]??-1e9*Math.sign(o))));
+  $('ladPH').textContent=`${t}: ${R.length} stock${R.length===1?'':'s'}`;
+  $('ladPS').textContent=`Breadth stocks on ${fd(days.at(-1).date)}, sorted by ${by==='r20'?'20-day':'the day\'s'} move (${o>0?'biggest gain':'biggest fall'} first). Click the bar again to close.`;
+  table('ladT',[cSym,cInd,cCl,cDay,c20,cRs,cOff],R,'ladp');
+  $('ladP').hidden=false;
+}
+$('lad').addEventListener('click',e=>{const b=e.target.closest('[data-lk]');if(!b)return;ladPick=ladPick===b.dataset.lk?null:b.dataset.lk;full.ladp=false;ladder();ladList();if(ladPick)$('ladP').scrollIntoView({behavior:'smooth',block:'nearest'})});
+$('ladPX').addEventListener('click',()=>{ladPick=null;ladder();ladList()});
 function months(){
   const by=new Map();days.forEach(d=>{const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)});
   const M=[...by.entries()].slice(-12).map(([k,D])=>({k,avg:D.reduce((a,d)=>a+d.thrust,0)/D.length,up:Math.max(...D.map(d=>d.up25)),dn:Math.max(...D.map(d=>d.dn25)),n:D.length}));
@@ -563,6 +589,7 @@ function cmpSummary(){
 const csvOf={
   cmp:()=>toCsv(lists.cmp.map(r=>({...r,patterns:(r.pats||[]).map(x=>`${PN()[x.k]} pivot ${x.p} (${x.s==='bo'?'breakout today':x.s==='z'?'buy zone':'forming'})`).join('; ')})),['symbol','name','industry','close','score','condition','patterns','breakout','pause','pocket','setup','rsNH','rsNHbp','wTight','rsNL','rsStage','stage','rsi','baseDepth','ret21','instCount','stExtPct','ltExtPct','pivot','stop','pausePivot','pauseStop','rs']),
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
+  ladp:()=>toCsv(lists.ladp,['symbol','name','industry','close','chg','r20','rs','offHigh']),
   indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','rs','r20']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
@@ -575,7 +602,7 @@ function flash(btn,t){const o=btn.textContent;btn.textContent=t;setTimeout(()=>b
 async function copy(btn,text){try{await navigator.clipboard.writeText(text);flash(btn,'Copied')}catch{flash(btn,'Copy blocked')}}
 function download(name,text,type){try{const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}catch{}}
 const stamp=()=>days.at(-1).date;
-const redraw={scan:momo,near,rs:rsl,log,ind:industries,cmp,indp:()=>indList()};
+const redraw={scan:momo,near,rs:rsl,log,ind:industries,cmp,indp:()=>indList(),ladp:()=>ladList()};
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset;

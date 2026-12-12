@@ -187,7 +187,7 @@ function closedData(){
   S.forEach(t=>{
     const s={s:t.symbol,x:t.exch==='BSE'?'B':'N',n:t.name,i:t.industry,ltp:t.close,chg:(t.chg||0)/100,pace:null,rs:t.rs,score:t.score,hi:lv[t.symbol]?lv[t.symbol][1]:null,h3:!!t.at3m};
     if(t.breadth){b.n++;b.ew+=s.chg;
-      [[20,'at1m','lo1m'],[62,'at3m','lo3m'],[125,'at6m','lo6m'],[251,'at52','lo52']].forEach(([n,a,z])=>{if(t[a])add('h'+n,s);if(t[z])add('l'+n,s)});
+      [[20,'at1m','lo1m'],[62,'at3m','lo3m'],[125,'at6m','lo6m'],[251,'at52','lo52']].forEach(([n,a,z])=>{if((t.sessions??99)<20)return;if(t[a])add('h'+n,s);if(t[z])add('l'+n,s)});
       if(t.chg>=4)add('up4',s);if(t.chg<=-4)add('dn4',s);if(t.r20>=25)add('up25',s);if(t.r20<=-25)add('dn25',s)}
     add('i:'+t.industry,s);
     (t.pats||[]).forEach(x=>{if(x.s==='bo')out.bo.push({...s,k:x.k,piv:x.p,pace:x.vx})});

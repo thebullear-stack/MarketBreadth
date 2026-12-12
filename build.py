@@ -675,6 +675,7 @@ def build_stocks(p: dict[str, pd.DataFrame], uni: pd.DataFrame, in_breadth: set[
     today_h = h.iloc[-1]
     for n, k in ((21, "at1m"), (63, "at3m"), (126, "at6m"), (252, "at52")):
         s[k] = (today_h >= h.iloc[-n:].max()) & today_h.notna()
+    s["sessions"] = p["close"].notna().sum()             # daily high/low counts need 20 (rolling min_periods)
     today_l = l.iloc[-1]                                  # lows, for the live page's click-through lists
     for n, k in ((21, "lo1m"), (63, "lo3m"), (126, "lo6m"), (252, "lo52")):
         s[k] = (today_l <= l.iloc[-n:].min()) & today_l.notna()
