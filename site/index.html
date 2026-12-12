@@ -195,6 +195,11 @@ footer p{max-width:85ch}
   <p class="sub" id="indS"></p>
   <div class="rows two" id="ind"></div>
   <div class="acts"><button data-more="ind">Show all</button><button id="indCsv">Download industries CSV</button><button data-copyg="ind">Copy 3-month highs for TradingView</button><button data-tvg="ind">TradingView file</button></div>
+  <div id="indP" hidden style="margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)">
+    <h3 id="indPH" style="margin:0 0 4px"></h3><p class="sub" id="indPS"></p>
+    <div class="scroll"><table id="indT"></table></div>
+    <div class="acts"><button data-more="indp">Show all</button><button data-csv="indp">Download CSV</button><button data-copy="indp">Copy for TradingView</button><button data-tv="indp">TradingView file</button><button type="button" id="indPX">Close</button></div>
+  </div>
 </div></section>
 
 <section class="band tight"><div class="wrap panel">
@@ -313,7 +318,7 @@ const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tvSy
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('bg2_'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('bg2_'+k,JSON.stringify(v))}catch{}}};
 const PER={125:'6 months',250:'1 year',750:'3 years',1250:'5 years'};
 let B,S,days,period=store.get('period',250),momoInd='';
-const lists={scan:[],near:[],rs:[],ind:[]},full={scan:false,near:false,rs:false,log:false,ind:false};
+const lists={scan:[],near:[],rs:[],ind:[],indp:[]},full={scan:false,near:false,rs:false,log:false,ind:false,indp:false};
 const LIMIT=50;
 
 function ticker(){
@@ -410,17 +415,31 @@ function industries(){
     const top=I.find(i=>i.stocks>=5)||I[0];
     $('hInd').textContent=top&&top.pct3m>0?`${top.industry} leads, with ${nf(top.pct3m,0)}% of its ${top.stocks} stocks at a 3-month high`:'Where fresh highs cluster';
     const show=full.ind?I:I.slice(0,20),mx=Math.max(...I.map(i=>i.pct1m),1);
-    $('ind').innerHTML=show.map(i=>`<div class="row" title="${esc(i.industry)}: ${i.at3m} of ${i.stocks} at a 3-month high, ${i.at1m} at a 1-month high, ${nf(i.pct50,0)}% above 50-day"><span class="nm">${esc(i.industry)}</span><span class="bar"><s style="width:${i.pct1m/mx*100}%"></s><i style="width:${i.pct3m/mx*100}%"></i></span><b>${nf(i.pct3m,0)}%</b></div>`).join('');
+    $('ind').innerHTML=show.map(i=>`<button type="button" class="row" data-ip="${esc(i.industry)}" aria-pressed="${i.industry===indPick}" title="${esc(i.industry)}: ${i.at3m} of ${i.stocks} at a 3-month high, ${i.at1m} at a 1-month high, ${nf(i.pct50,0)}% above 50-day"><span class="nm">${esc(i.industry)}</span><span class="bar"><s style="width:${i.pct1m/mx*100}%"></s><i style="width:${i.pct3m/mx*100}%"></i></span><b>${nf(i.pct3m,0)}%</b></button>`).join('');
   }else{
     I=I.sort((a,b)=>b.med-a.med||b.pctUp-a.pctUp);
     const top=I.find(i=>i.stocks>=5)||I[0];
     $('hInd').textContent=top?`${top.industry} leads the day: median stock ${sg(top.med,2)}%, ${nf(top.pctUp,0)}% of its ${top.stocks} stocks up`:'Industries today';
     const show=indMode==='all'||full.ind?I:I.slice(0,20);
-    $('ind').innerHTML=show.map(i=>`<div class="row" title="${esc(i.industry)}: median stock ${sg(i.med,2)}%, ${nf(i.pctUp,0)}% of ${i.stocks} up, ${i.at3m} at a 3-month high"><span class="nm">${esc(i.industry)}</span><span class="bar">${indMode==='all'?`<s style="width:${i.pctUp}%"></s><i style="width:${i.pct3m}%"></i>`:`<s style="width:${i.pctUp}%"></s>`}</span><b class="${i.med>=0?'up':'dn'}">${sg(i.med,2)}%</b></div>`).join('');
+    $('ind').innerHTML=show.map(i=>`<button type="button" class="row" data-ip="${esc(i.industry)}" aria-pressed="${i.industry===indPick}" title="${esc(i.industry)}: median stock ${sg(i.med,2)}%, ${nf(i.pctUp,0)}% of ${i.stocks} up, ${i.at3m} at a 3-month high"><span class="nm">${esc(i.industry)}</span><span class="bar">${indMode==='all'?`<s style="width:${i.pctUp}%"></s><i style="width:${i.pct3m}%"></i>`:`<s style="width:${i.pctUp}%"></s>`}</span><b class="${i.med>=0?'up':'dn'}">${sg(i.med,2)}%</b></button>`).join('');
   }
   more.hidden=indMode==='all';more.textContent=full.ind?'Show top 20':`Show all ${I.length}`;
   lists.ind=S.stocks.filter(s=>s.at3m).sort((a,b)=>a.industry.localeCompare(b.industry)||b.rs-a.rs);
+  indList();
 }
+// Click an industry: its stocks below the ranking (3M highs view: stocks at a 3-month high first).
+let indPick=null;
+const cDay={h:'Day',f:r=>pc(r.chg)},c20={h:'20-day',f:r=>pc(r.r20)},c3m={h:'3M high',f:r=>r.at3m?'●':''},c50={h:'Above 50-day',f:r=>r.above50?'●':''};
+function indList(){
+  if(!indPick){$('indP').hidden=true;return}
+  const R=S.stocks.filter(s=>s.industry===indPick).sort(indMode==='h3'?(a,b)=>(b.at3m-a.at3m)||((b.rs??-1)-(a.rs??-1)):(a,b)=>(b.chg??-99)-(a.chg??-99));
+  $('indPH').textContent=`${indPick}: ${R.length} stock${R.length===1?'':'s'}, ${R.filter(s=>s.at3m).length} at a 3-month high, ${R.filter(s=>s.chg>0).length} up on the day`;
+  $('indPS').textContent=indMode==='h3'?'Stocks at a 3-month high first, then by RS rating. Click the industry again to close.':'Sorted by the day\'s move. Click the industry again to close.';
+  table('indT',[cSym,cCl,cDay,c20,cRs,cOff,c3m,c50],R,'indp');
+  $('indP').hidden=false;
+}
+$('ind').addEventListener('click',e=>{const b=e.target.closest('[data-ip]');if(!b)return;const k=b.dataset.ip;indPick=indPick===k?null:k;full.indp=false;industries();if(indPick)$('indP').scrollIntoView({behavior:'smooth',block:'nearest'})});
+$('indPX').addEventListener('click',()=>{indPick=null;industries()});
 document.getElementById('indMode').addEventListener('click',e=>{const b=e.target.closest('[data-im]');if(!b)return;indMode=b.dataset.im;store.set('indMode',indMode);full.ind=false;industries()});
 
 const ST=()=>S.stocks;
@@ -544,6 +563,7 @@ function cmpSummary(){
 const csvOf={
   cmp:()=>toCsv(lists.cmp.map(r=>({...r,patterns:(r.pats||[]).map(x=>`${PN()[x.k]} pivot ${x.p} (${x.s==='bo'?'breakout today':x.s==='z'?'buy zone':'forming'})`).join('; ')})),['symbol','name','industry','close','score','condition','patterns','breakout','pause','pocket','setup','rsNH','rsNHbp','wTight','rsNL','rsStage','stage','rsi','baseDepth','ret21','instCount','stExtPct','ltExtPct','pivot','stop','pausePivot','pauseStop','rs']),
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
+  indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','rs','r20']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
   log:()=>toCsv(days.slice(-period),['date','read','pct50','pct200','nh1m','nl1m','nh3m','nl3m','nh6m','nl6m','nh52','nl52','up4','dn4','up25','dn25','up50','dn50','thrust','adv','dec','stocks']),
@@ -555,7 +575,7 @@ function flash(btn,t){const o=btn.textContent;btn.textContent=t;setTimeout(()=>b
 async function copy(btn,text){try{await navigator.clipboard.writeText(text);flash(btn,'Copied')}catch{flash(btn,'Copy blocked')}}
 function download(name,text,type){try{const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}catch{}}
 const stamp=()=>days.at(-1).date;
-const redraw={scan:momo,near,rs:rsl,log,ind:industries,cmp};
+const redraw={scan:momo,near,rs:rsl,log,ind:industries,cmp,indp:()=>indList()};
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset;
