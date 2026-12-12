@@ -51,6 +51,7 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 .lb{display:flex;align-items:center;gap:6px;height:22px}.lb.l{flex-direction:row-reverse}
 .lb i{display:block;height:16px;border-radius:2px;min-width:2px}
 .lb[data-k],.row[data-k]{cursor:pointer;border-radius:4px}.lb[data-k]:hover,.row[data-k]:hover,.sel{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin:0 0 12px}.seg button{font:inherit;font-size:13px;padding:5px 12px;border:0;background:transparent;color:var(--ink);cursor:pointer}.seg button+button{border-left:1px solid var(--rule)}.seg button[aria-pressed=true]{background:var(--acc);color:#fff;font-weight:600}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
 .rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
@@ -93,7 +94,8 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
       <p class="sub">Stocks whose high (right) or low (left) so far today went past the extreme of each window. Click a bar to see the stocks.</p>
       <div class="lad" id="lad"></div></div>
     <div class="panel"><h2 id="hInd">Industries, live</h2>
-      <p class="sub">Share of each industry's stocks at a 3-month high today (solid) and share up on the day (pale). Industries with 5+ stocks. Click one to see its stocks.</p>
+      <div class="seg" role="group" aria-label="Rank industries by"><button type="button" data-im="h3">3M highs</button><button type="button" data-im="day">Today</button><button type="button" data-im="all">All</button></div>
+      <p class="sub" id="indS"></p>
       <div class="rows" id="ind"></div></div>
   </div>
   <div class="panel" id="pickP" style="margin-top:16px" hidden><h2 id="pickH"></h2><p class="sub" id="pickS"></p><div class="scroll"><table id="pickT"></table></div></div>
@@ -126,16 +128,35 @@ const sg=(v,d=1)=>{if(v==null||isNaN(v))return '–';const r=+Number(v).toFixed(
 const pc=v=>v==null?'–':`<span class="${v>=0?'up':'dn'}">${sg(v*100)}%</span>`;
 const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent((r.x==='B'?'BSE:':'NSE:')+String(r.s).replace(/-BSE$/,''));
 const sym=r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
-let REFS=null,EOD=null,LIVE=null,STK=null,O=null,PICK=null;
+let REFS=null,EOD=null,LIVE=null,STK=null,O=null,PICK=null,IM=localStorage.getItem('bl_indMode')||'h3';
+// Industries: 3M highs = share of stocks at a 3-month high (leadership); Today = average day change
+// (what is moving, near highs or not); All = every industry, ranked by the day's move.
+const IMS={h3:'Ranked by the share of stocks at a 3-month high today (solid bar); pale bar = share up on the day. Top 16 industries with 5+ stocks.',
+  day:'Ranked by the day change of the industry\'s median stock (one big mover can\'t carry it), near highs or not; bar = share of stocks up. Top 16 industries with 5+ stocks.',
+  all:'Every industry with 3+ stocks, ranked by the median stock\'s day change. Solid bar = share at a 3-month high, pale bar = share up on the day.'};
+const med=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length?(s.length%2?s[m]:(s[m-1]+s[m])/2):0};
+function drawInd(o){
+  document.querySelectorAll('[data-im]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.im===IM));
+  $('indS').textContent=IMS[IM]+' Click one to see its stocks.';
+  let I=[...o.ind.entries()].filter(([i,g])=>g.n>=(IM==='all'?3:5)&&i!=='Other').map(([i,g])=>({i,...g,p3:100*g.h3/g.n,pu:100*g.up/g.n,av:100*med(g.c)}));
+  I=IM==='h3'?I.sort((a,b)=>b.p3-a.p3||b.pu-a.pu).slice(0,16):I.sort((a,b)=>b.av-a.av);
+  if(IM==='day')I=I.slice(0,16);
+  const val=g=>IM==='h3'?`${nf(g.p3,0)}%`:`<span class="${g.av>=0?'up':'dn'}">${sg(g.av,2)}%</span>`;
+  const bar=g=>IM==='day'?`<s style="width:${g.pu}%"></s>`:`<s style="width:${g.pu}%"></s><i style="width:${g.p3}%"></i>`;
+  $('ind').innerHTML=I.map(g=>`<div class="row" data-k="i:${esc(g.i)}" title="${esc(g.i)}: ${g.n} stocks, ${g.h3} at a 3-month high, ${g.up} up, median stock ${sg(g.av,2)}%"><span class="nm">${esc(g.i)}</span><span class="bar2">${bar(g)}</span><b>${val(g)}</b></div>`).join('')||'<p class="small">No data yet.</p>';
+  $('hInd').textContent=I[0]?`Industries${o.closed?'':', live'}: ${I[0].i} ${IM==='h3'?'leads':'tops the day'}`:'Industries';
+  if(PICK)document.querySelectorAll('[data-k]').forEach(e=>{if(e.dataset.k===PICK)e.classList.add('sel')});
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-im]');if(!b)return;IM=b.dataset.im;localStorage.setItem('bl_indMode',IM);if(O)drawInd(O)});
 const LBL={h20:'New 1-month highs',h62:'New 3-month highs',h125:'New 6-month highs',h251:'New 52-week highs',l20:'New 1-month lows',l62:'New 3-month lows',l125:'New 6-month lows',l251:'New 52-week lows',up4:'Up 4% or more today',dn4:'Down 4% or more today',up25:'Up 25%+ in 20 sessions',dn25:'Down 25%+ in 20 sessions'};
 function pick(k,keep){
   document.querySelectorAll('[data-k].sel').forEach(e=>e.classList.remove('sel'));
   if(!k||!O||(!keep&&k===PICK)){PICK=null;$('pickP').hidden=true;return}
   PICK=k;const ind=k.startsWith('i:'),low=/^(l\d|dn)/.test(k);
-  const L=[...(O.L[k]||[])].sort(ind?(a,b)=>(b.h3-a.h3)||(b.chg-a.chg):low?(a,b)=>a.chg-b.chg:(a,b)=>b.chg-a.chg);
+  const L=[...(O.L[k]||[])].sort(ind&&IM==='h3'?(a,b)=>(b.h3-a.h3)||(b.chg-a.chg):ind?(a,b)=>b.chg-a.chg:low?(a,b)=>a.chg-b.chg:(a,b)=>b.chg-a.chg);
   document.querySelectorAll('[data-k]').forEach(e=>{if(e.dataset.k===k)e.classList.add('sel')});
   $('pickH').textContent=`${ind?k.slice(2):LBL[k]||k}: ${L.length} stock${L.length===1?'':'s'}`;
-  $('pickS').textContent=(ind?'Stocks at a 3-month high first. ':'')+(O.closed?'Last session, same as the dashboard. ':'')+'Click the bar again to close.';
+  $('pickS').textContent=(ind?(IM==='h3'?'Stocks at a 3-month high first (●). ':'Sorted by the day\'s move; ● = at a 3-month high. '):'')+(O.closed?'Last session, same as the dashboard. ':'')+'Click the bar again to close.';
   $('pickT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th><th>RS</th>${ind?'<th>3M high</th>':''}</tr></thead><tbody>${L.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td>${ind?`<td>${s.h3?'●':''}</td>`:''}</tr>`).join('')||'<tr><td colspan="7" class="l small">None.</td></tr>'}</tbody>`;
   $('pickP').hidden=false;
   if(!keep)$('pickP').scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -173,7 +194,7 @@ function closedData(){
     if(t.breakout&&t.pivot)out.bo.push({...s,k:'setup',piv:t.pivot});
     if(t.at52)out.nh.push(s);
     out.mv.push(s);
-    const g=out.ind.get(t.industry)||{n:0,up:0,h3:0};g.n++;if(s.chg>0)g.up++;if(t.at3m)g.h3++;out.ind.set(t.industry,g);
+    const g=out.ind.get(t.industry)||{n:0,up:0,h3:0,c:[]};g.n++;g.c.push(s.chg);if(s.chg>0)g.up++;if(t.at3m)g.h3++;out.ind.set(t.industry,g);
   });
   return out;
 }
@@ -195,7 +216,7 @@ function compute(){
     if(r.sp&&hi>r.sp)out.bo.push({...s,k:'setup',piv:r.sp,stop:r.ss});
     if(r.h251!=null&&hi>=r.h251)out.nh.push(s);
     out.mv.push(s);
-    const g=out.ind.get(r.i)||{n:0,up:0,h3:0};g.n++;if(chg>0)g.up++;if(r.h62!=null&&hi>=r.h62)g.h3++;out.ind.set(r.i,g);
+    const g=out.ind.get(r.i)||{n:0,up:0,h3:0,c:[]};g.n++;g.c.push(chg);if(chg>0)g.up++;if(r.h62!=null&&hi>=r.h62)g.h3++;out.ind.set(r.i,g);
   });
   out.W=W;return out;
 }
@@ -222,9 +243,7 @@ async function render(){
   $('figs').innerHTML=cells.map(c=>`<div class="fg"><b>${c[0]}</b><span>${c[1]}</span><br>${c[2]}</div>`).join('');
   const R=[...o.W.map(([n,l])=>[l,b.h[n],b.lo[n],'h'+n,'l'+n]),['4%+ today',b.up4,b.dn4,'up4','dn4'],['25%+ in 20 sessions',b.up25,b.dn25,'up25','dn25']],mx=Math.max(1,...R.flatMap(r=>[r[1],r[2]]));
   $('lad').innerHTML=`<span class="small" style="text-align:right">Lows / down</span><span></span><span class="small">Highs / up</span>`+R.map(r=>`<div class="lb l" data-k="${r[4]}" title="Show these stocks"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb" data-k="${r[3]}" title="Show these stocks"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
-  const I=[...o.ind.entries()].filter(([i,g])=>g.n>=5&&i!=='Other').map(([i,g])=>({i,...g,p3:100*g.h3/g.n,pu:100*g.up/g.n})).sort((a,b)=>b.p3-a.p3||b.pu-a.pu).slice(0,16);
-  $('ind').innerHTML=I.map(g=>`<div class="row" data-k="i:${esc(g.i)}" title="${esc(g.i)}: ${g.h3} of ${g.n} at a 3-month high, ${g.up} up"><span class="nm">${esc(g.i)}</span><span class="bar2"><s style="width:${g.pu}%"></s><i style="width:${g.p3}%"></i></span><b>${nf(g.p3,0)}%</b></div>`).join('')||'<p class="small">No data yet.</p>';
-  if(I[0])$('hInd').textContent=`Industries, live: ${I[0].i} leads`;
+  drawInd(o);
   const bo=o.bo.sort((a,b)=>(b.pace||0)-(a.pace||0));
   $('hBo').textContent=`${cl?`Broke out on ${fdt(asOf)}`:'Breaking out now'}: ${bo.length} stock${bo.length===1?'':'s'}`;
   $('boT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Pattern</th><th>Pivot</th><th>Price</th><th>Above pivot</th><th>Day</th><th>Vol pace</th><th>RS</th><th>Score</th></tr></thead><tbody>${bo.map(s=>`<tr><td>${sym(s)}</td><td class="l"><span class="tag">${esc(NAMES[s.k]||s.k)}</span></td><td>${nf(s.piv,2)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.ltp/s.piv-1)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td><td>${s.score==null?'–':nf(s.score)+'/9'}</td></tr>`).join('')||`<tr><td colspan="9" class="l small">${cl?'No breakouts in that session.':'No pattern or setup pivot crossed yet today.'}</td></tr>`}</tbody>`;
