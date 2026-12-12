@@ -44,11 +44,15 @@ async function totp(secret) {
 
 // ---------------------------------------------------------------- 5paisa
 async function post(url, body, token) {
-  const headers = { "Content-Type": "application/json" };
+  const headers = { "Content-Type": "application/json", Accept: "application/json, */*",
+                    "User-Agent": "python-requests/2.32.3" };
   if (token) { headers.Authorization = `Bearer ${token}`; headers["5Paisa-API-Uid"] = API_UID; }
   const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
   const text = await r.text();
-  try { return JSON.parse(text); } catch { throw new Error(`5paisa ${r.status}: not JSON`); }
+  try { return JSON.parse(text); } catch {
+    const who = r.headers.get("server") || "?", snip = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90);
+    throw new Error(`5paisa ${r.status} from ${url.split("/").pop()} (server ${who}): ${snip || "empty"}`);
+  }
 }
 
 async function login(env) {

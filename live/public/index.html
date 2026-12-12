@@ -187,7 +187,9 @@ function render(){
 }
 
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
-async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';return false}return true}
+async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';
+  try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}
+  return false}return true}
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
     if(await loadLive())render();}catch(e){$('head').textContent='Could not load data: '+e.message}
