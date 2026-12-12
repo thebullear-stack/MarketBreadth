@@ -50,6 +50,7 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 .lad .nm{text-align:center;color:var(--mute);font-size:13px;line-height:1.2}
 .lb{display:flex;align-items:center;gap:6px;height:22px}.lb.l{flex-direction:row-reverse}
 .lb i{display:block;height:16px;border-radius:2px;min-width:2px}
+.lb[data-k],.row[data-k]{cursor:pointer;border-radius:4px}.lb[data-k]:hover,.row[data-k]:hover,.sel{outline:2px solid var(--acc);outline-offset:2px}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
 .rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
@@ -89,12 +90,13 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
   <div class="note" id="note" hidden></div>
   <div class="grid2">
     <div class="panel"><h2 id="hLad">Fresh highs against fresh lows, today</h2>
-      <p class="sub">Stocks whose high (right) or low (left) so far today went past the extreme of each window.</p>
+      <p class="sub">Stocks whose high (right) or low (left) so far today went past the extreme of each window. Click a bar to see the stocks.</p>
       <div class="lad" id="lad"></div></div>
     <div class="panel"><h2 id="hInd">Industries, live</h2>
-      <p class="sub">Share of each industry's stocks at a 3-month high today (solid) and share up on the day (pale). Industries with 5+ stocks.</p>
+      <p class="sub">Share of each industry's stocks at a 3-month high today (solid) and share up on the day (pale). Industries with 5+ stocks. Click one to see its stocks.</p>
       <div class="rows" id="ind"></div></div>
   </div>
+  <div class="panel" id="pickP" style="margin-top:16px" hidden><h2 id="pickH"></h2><p class="sub" id="pickS"></p><div class="scroll"><table id="pickT"></table></div></div>
 </div></section>
 
 <section class="band tight"><div class="wrap panel">
@@ -124,7 +126,21 @@ const sg=(v,d=1)=>{if(v==null||isNaN(v))return '–';const r=+Number(v).toFixed(
 const pc=v=>v==null?'–':`<span class="${v>=0?'up':'dn'}">${sg(v*100)}%</span>`;
 const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent((r.x==='B'?'BSE:':'NSE:')+String(r.s).replace(/-BSE$/,''));
 const sym=r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
-let REFS=null,EOD=null,LIVE=null,STK=null;
+let REFS=null,EOD=null,LIVE=null,STK=null,O=null,PICK=null;
+const LBL={h20:'New 1-month highs',h62:'New 3-month highs',h125:'New 6-month highs',h251:'New 52-week highs',l20:'New 1-month lows',l62:'New 3-month lows',l125:'New 6-month lows',l251:'New 52-week lows',up4:'Up 4% or more today',dn4:'Down 4% or more today',up25:'Up 25%+ in 20 sessions',dn25:'Down 25%+ in 20 sessions'};
+function pick(k,keep){
+  document.querySelectorAll('[data-k].sel').forEach(e=>e.classList.remove('sel'));
+  if(!k||!O||(!keep&&k===PICK)){PICK=null;$('pickP').hidden=true;return}
+  PICK=k;const ind=k.startsWith('i:'),low=/^(l\d|dn)/.test(k);
+  const L=[...(O.L[k]||[])].sort(ind?(a,b)=>(b.h3-a.h3)||(b.chg-a.chg):low?(a,b)=>a.chg-b.chg:(a,b)=>b.chg-a.chg);
+  document.querySelectorAll('[data-k]').forEach(e=>{if(e.dataset.k===k)e.classList.add('sel')});
+  $('pickH').textContent=`${ind?k.slice(2):LBL[k]||k}: ${L.length} stock${L.length===1?'':'s'}`;
+  $('pickS').textContent=(ind?'Stocks at a 3-month high first. ':'')+(O.closed?'Last session, same as the dashboard. ':'')+'Click the bar again to close.';
+  $('pickT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th><th>RS</th>${ind?'<th>3M high</th>':''}</tr></thead><tbody>${L.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td>${ind?`<td>${s.h3?'●':''}</td>`:''}</tr>`).join('')||'<tr><td colspan="7" class="l small">None.</td></tr>'}</tbody>`;
+  $('pickP').hidden=false;
+  if(!keep)$('pickP').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-k]');if(t)pick(t.dataset.k)});
 
 const fdt=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
 function rows(){return REFS.rows.map(a=>Object.fromEntries(REFS.cols.map((c,i)=>[c,a[i]])))}
@@ -135,20 +151,24 @@ const W4=[[20,'1 month'],[62,'3 months'],[125,'6 months'],[251,'52 weeks']];
 // the reference close for most stocks (weekends, holidays, evenings after the build). Comparing that
 // session against itself would be wrong, so the page then shows the dashboard's own figures for it.
 function settled(){
+  // During a session 5paisa's previous close is the reference close. Once the daily build has taken in
+  // the session, the reference close is that session's close and 5paisa's previous close is older.
   const R=REFS.rows,ci=REFS.cols.indexOf('pc'),q=LIVE.q||[];let n=0,m=0;
-  R.forEach((a,i)=>{const z=q[i];if(z&&a[ci]){n++;if(Math.abs(z[0]/a[ci]-1)<.002)m++}});
-  const dw=new Date((LIVE.d||'1970-01-01')+'T00:00:00Z').getUTCDay(),inS=dw>=1&&dw<=5&&LIVE.hm>='09:14'&&LIVE.hm<='15:36';
-  return n>100&&m/n>=(inS?.9:.6);
+  R.forEach((a,i)=>{const z=q[i];if(z&&a[ci]&&z[3]){n++;if(Math.abs(z[3]/a[ci]-1)>.001)m++}});
+  return n>100&&m/n>=.5;
 }
 function closedData(){
   const L=EOD.days.at(-1),S=STK.stocks,lv={};
   REFS.rows.forEach((a,i)=>{const z=(LIVE.q||[])[i];if(z)lv[a[0]]=z});
   const b={n:0,ew:0,a50:L.above50,w50:L.with50,a200:L.above200,w200:L.with200,up4:L.up4,dn4:L.dn4,up25:L.up25,dn25:L.dn25,adv:L.adv,dec:L.dec,
     h:{20:L.nh1m,62:L.nh3m,125:L.nh6m,251:L.nh52},lo:{20:L.nl1m,62:L.nl3m,125:L.nl6m,251:L.nl52}};
-  const out={b,bo:[],nh:[],mv:[],ind:new Map(),W:W4,closed:true};
+  const out={b,bo:[],nh:[],mv:[],ind:new Map(),W:W4,closed:true,L:{}},add=(k,s)=>(out.L[k]=out.L[k]||[]).push(s);
   S.forEach(t=>{
-    const s={s:t.symbol,x:t.exch==='BSE'?'B':'N',n:t.name,i:t.industry,ltp:t.close,chg:(t.chg||0)/100,pace:null,rs:t.rs,score:t.score,hi:lv[t.symbol]?lv[t.symbol][1]:null};
-    if(t.breadth){b.n++;b.ew+=s.chg}
+    const s={s:t.symbol,x:t.exch==='BSE'?'B':'N',n:t.name,i:t.industry,ltp:t.close,chg:(t.chg||0)/100,pace:null,rs:t.rs,score:t.score,hi:lv[t.symbol]?lv[t.symbol][1]:null,h3:!!t.at3m};
+    if(t.breadth){b.n++;b.ew+=s.chg;
+      [[20,'at1m','lo1m'],[62,'at3m','lo3m'],[125,'at6m','lo6m'],[251,'at52','lo52']].forEach(([n,a,z])=>{if(t[a])add('h'+n,s);if(t[z])add('l'+n,s)});
+      if(t.chg>=4)add('up4',s);if(t.chg<=-4)add('dn4',s);if(t.r20>=25)add('up25',s);if(t.r20<=-25)add('dn25',s)}
+    add('i:'+t.industry,s);
     (t.pats||[]).forEach(x=>{if(x.s==='bo')out.bo.push({...s,k:x.k,piv:x.p,pace:x.vx})});
     if(t.breakout&&t.pivot)out.bo.push({...s,k:'setup',piv:t.pivot});
     if(t.at52)out.nh.push(s);
@@ -159,18 +179,18 @@ function closedData(){
 }
 
 function compute(){
-  const R=rows(),q=LIVE.q||[],out={b:{n:0,a50:0,w50:0,a200:0,w200:0,up4:0,dn4:0,up25:0,dn25:0,adv:0,dec:0,ew:0,h:{},lo:{}},bo:[],nh:[],mv:[],ind:new Map()};
+  const R=rows(),q=LIVE.q||[],L={},add=(k,s)=>(L[k]=L[k]||[]).push(s),out={L,b:{n:0,a50:0,w50:0,a200:0,w200:0,up4:0,dn4:0,up25:0,dn25:0,adv:0,dec:0,ew:0,h:{},lo:{}},bo:[],nh:[],mv:[],ind:new Map()};
   const W=W4;W.forEach(([n])=>{out.b.h[n]=0;out.b.lo[n]=0});
   const [hh,mm]=(LIVE.hm||'15:30').split(':').map(Number),frac=Math.min(1,Math.max(.05,((hh*60+mm)-(9*60+15))/375));
   R.forEach((r,i)=>{
     const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty]=z;
     const base=(pcq&&r.pc&&Math.abs(pcq/r.pc-1)>.005)?pcq:(r.pc||pcq);const chg=ltp/base-1;
-    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace};
+    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace,h3:r.h62!=null&&hi>=r.h62};add('i:'+r.i,s);
     if(r.b){const b=out.b;b.n++;b.ew+=chg;if(chg>0)b.adv++;else if(chg<0)b.dec++;
       if(r.s49){b.w50++;if(ltp>r.s49/49)b.a50++}if(r.s199){b.w200++;if(ltp>r.s199/199)b.a200++}
-      if(chg>=.04)b.up4++;if(chg<=-.04)b.dn4++;
-      if(r.c20){const r20=ltp/r.c20-1;if(r20>=.25)b.up25++;if(r20<=-.25)b.dn25++}
-      W.forEach(([n])=>{if(r['h'+n]!=null&&hi>=r['h'+n])b.h[n]++;if(r['l'+n]!=null&&lo<=r['l'+n])b.lo[n]++})}
+      if(chg>=.04){b.up4++;add('up4',s)}if(chg<=-.04){b.dn4++;add('dn4',s)}
+      if(r.c20){const r20=ltp/r.c20-1;if(r20>=.25){b.up25++;add('up25',s)}if(r20<=-.25){b.dn25++;add('dn25',s)}}
+      W.forEach(([n])=>{if(r['h'+n]!=null&&hi>=r['h'+n]){b.h[n]++;add('h'+n,s)}if(r['l'+n]!=null&&lo<=r['l'+n]){b.lo[n]++;add('l'+n,s)}})}
     (r.pats||[]).forEach(([k,p])=>{if(hi>p)out.bo.push({...s,k,piv:p})});
     if(r.sp&&hi>r.sp)out.bo.push({...s,k:'setup',piv:r.sp,stop:r.ss});
     if(r.h251!=null&&hi>=r.h251)out.nh.push(s);
@@ -200,10 +220,10 @@ async function render(){
     [`${b.up4} / ${b.dn4}`,'up / down 4%+',`<i>${pv} ${last.up4}/${last.dn4}</i>`],
     [sg(thr,0),'20-session thrust',`<i>${b.up25} up 25%+, ${b.dn25} down</i>`]];
   $('figs').innerHTML=cells.map(c=>`<div class="fg"><b>${c[0]}</b><span>${c[1]}</span><br>${c[2]}</div>`).join('');
-  const R=[...o.W.map(([n,l])=>[l,b.h[n],b.lo[n]]),['4%+ today',b.up4,b.dn4],['25%+ in 20 sessions',b.up25,b.dn25]],mx=Math.max(1,...R.flatMap(r=>[r[1],r[2]]));
-  $('lad').innerHTML=`<span class="small" style="text-align:right">Lows / down</span><span></span><span class="small">Highs / up</span>`+R.map(r=>`<div class="lb l"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
+  const R=[...o.W.map(([n,l])=>[l,b.h[n],b.lo[n],'h'+n,'l'+n]),['4%+ today',b.up4,b.dn4,'up4','dn4'],['25%+ in 20 sessions',b.up25,b.dn25,'up25','dn25']],mx=Math.max(1,...R.flatMap(r=>[r[1],r[2]]));
+  $('lad').innerHTML=`<span class="small" style="text-align:right">Lows / down</span><span></span><span class="small">Highs / up</span>`+R.map(r=>`<div class="lb l" data-k="${r[4]}" title="Show these stocks"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb" data-k="${r[3]}" title="Show these stocks"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
   const I=[...o.ind.entries()].filter(([i,g])=>g.n>=5&&i!=='Other').map(([i,g])=>({i,...g,p3:100*g.h3/g.n,pu:100*g.up/g.n})).sort((a,b)=>b.p3-a.p3||b.pu-a.pu).slice(0,16);
-  $('ind').innerHTML=I.map(g=>`<div class="row" title="${esc(g.i)}: ${g.h3} of ${g.n} at a 3-month high, ${g.up} up"><span class="nm">${esc(g.i)}</span><span class="bar2"><s style="width:${g.pu}%"></s><i style="width:${g.p3}%"></i></span><b>${nf(g.p3,0)}%</b></div>`).join('')||'<p class="small">No data yet.</p>';
+  $('ind').innerHTML=I.map(g=>`<div class="row" data-k="i:${esc(g.i)}" title="${esc(g.i)}: ${g.h3} of ${g.n} at a 3-month high, ${g.up} up"><span class="nm">${esc(g.i)}</span><span class="bar2"><s style="width:${g.pu}%"></s><i style="width:${g.p3}%"></i></span><b>${nf(g.p3,0)}%</b></div>`).join('')||'<p class="small">No data yet.</p>';
   if(I[0])$('hInd').textContent=`Industries, live: ${I[0].i} leads`;
   const bo=o.bo.sort((a,b)=>(b.pace||0)-(a.pace||0));
   $('hBo').textContent=`${cl?`Broke out on ${fdt(asOf)}`:'Breaking out now'}: ${bo.length} stock${bo.length===1?'':'s'}`;
@@ -214,6 +234,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
+  O=o;pick(PICK,true);
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
