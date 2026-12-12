@@ -61,6 +61,15 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 .dayC .grid{stroke:var(--rule);stroke-width:1}.dayC .zero{stroke:var(--mute);stroke-width:1}.dayC .ref{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
 .dayC .cur{stroke:var(--mute);stroke-width:1}
 @media(max-width:900px){.dayG{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Phones: one chart per row; tables keep the columns that matter (day move first), side columns drop out */
+@media(max-width:600px){
+  .band{padding-left:10px;padding-right:10px}.panel{padding:14px 12px}
+  .dayG{grid-template-columns:minmax(0,1fr);gap:16px}.dayC text{font-size:9px}
+  #wT th:nth-child(2),#wT td:nth-child(2):not(.wmiss),#wT th:nth-child(6),#wT td:nth-child(6),#wT th:nth-child(7),#wT td:nth-child(7),
+  #boT th:nth-child(3),#boT td:nth-child(3),#boT th:nth-child(9),#boT td:nth-child(9),
+  #mvT th:nth-child(2),#mvT td:nth-child(2),#pickT th:nth-child(2),#pickT td:nth-child(2){display:none}
+  .tag{font-size:11px;padding:0 5px}.wadd input{width:11em}#wT td.wmiss{white-space:normal}
+}
 .star{font:inherit;font-size:15px;line-height:1;border:0;background:none;padding:0 4px 0 0;cursor:pointer;color:var(--mute);vertical-align:-1px}.star[aria-pressed=true]{color:var(--acc)}
 .wadd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.wadd input{font:inherit;font-size:15px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);width:14em}
 .wadd button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
@@ -156,7 +165,7 @@ function drawWatch(){
   $('wH').textContent=R.length?`My stocks: ${R.length}`:'My stocks';
   const piv=s=>{const c=(s.pivs||[]).filter(x=>x[1]).sort((a,b)=>Math.abs(s.ltp/a[1]-1)-Math.abs(s.ltp/b[1]-1))[0];return c?{k:c[0],p:c[1]}:null};
   $('wT').innerHTML=R.length?`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th><th>Off 52W high</th><th>Nearest pivot</th><th>From pivot</th><th>RS</th></tr></thead><tbody>${R.map(s=>{
-      if(s.missing)return `<tr><td>${sym(s)}</td><td class="l small" colspan="8">Not in today's list (below the turnover cut-off or not priced)</td></tr>`;
+      if(s.missing)return `<tr><td>${sym(s)}</td><td class="l small wmiss" colspan="8">Not in today's list (below the turnover cut-off or not priced)</td></tr>`;
       const v=piv(s);return `<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.off==null?'–':pc(s.off)}</td><td>${v?`${nf(v.p,2)} <span class="small">${esc(NAMES[v.k]||v.k)}</span>`:'–'}</td><td>${v?pc(s.ltp/v.p-1):'–'}</td><td>${s.rs==null?'–':nf(s.rs)}</td></tr>`}).join('')}</tbody>`:'';
   $('wS').hidden=false;
 }
