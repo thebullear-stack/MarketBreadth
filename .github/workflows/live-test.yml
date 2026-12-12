@@ -1,0 +1,40 @@
+name: 5paisa live test
+
+# Manual only. Checks that 5paisa login and market feed work for the private live version.
+# Saves counts and timings (no keys, tokens or prices) to live/test_result.json.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install py5paisa pyotp requests
+      - name: Test 5paisa
+        env:
+          FP_APP_NAME: ${{ secrets.FP_APP_NAME }}
+          FP_APP_SOURCE: ${{ secrets.FP_APP_SOURCE }}
+          FP_USER_ID: ${{ secrets.FP_USER_ID }}
+          FP_PASSWORD: ${{ secrets.FP_PASSWORD }}
+          FP_USER_KEY: ${{ secrets.FP_USER_KEY }}
+          FP_ENCRYPTION_KEY: ${{ secrets.FP_ENCRYPTION_KEY }}
+          FP_CLIENT_CODE: ${{ secrets.FP_CLIENT_CODE }}
+          FP_PIN: ${{ secrets.FP_PIN }}
+          FP_TOTP_SECRET: ${{ secrets.FP_TOTP_SECRET }}
+        run: python live/fp_test.py
+      - name: Save result
+        if: always()
+        run: |
+          git config user.name "breadth-bot"
+          git config user.email "breadth-bot@users.noreply.github.com"
+          git add live/test_result.json
+          git diff --cached --quiet && exit 0
+          git commit -m "5paisa live test result"
+          for i in 1 2 3; do git pull --rebase -X theirs origin main && git push && exit 0; sleep 5; done
