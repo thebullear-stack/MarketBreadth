@@ -741,8 +741,11 @@ def build_refs(p: dict[str, pd.DataFrame], stocks: pd.DataFrame, uni: pd.DataFra
         if sym not in codes or sym not in c.columns:
             continue
         cs = c[sym].dropna()
-        if len(cs) < 20:
+        if cs.empty:
             continue
+        # New listings get a price and day change at once; the dashboard counts new highs/lows only
+        # once a stock has 20 sessions (rolling min_periods), i.e. 19 before the next session.
+        win = len(cs) >= 19
         hs, ls = h[sym].reindex(cs.index), l[sym].reindex(cs.index)
         row = st.loc[sym]
         plist = row.get("pats") if isinstance(row.get("pats"), list) else []
@@ -753,8 +756,8 @@ def build_refs(p: dict[str, pd.DataFrame], stocks: pd.DataFrame, uni: pd.DataFra
             row.get("industry"), row.get("name"), r2(cs.iloc[-1]),
             r2(cs.iloc[-49:].sum()) if len(cs) >= 49 else None,
             r2(cs.iloc[-199:].sum()) if len(cs) >= 199 else None,
-            *[r2(hs.iloc[-n:].max()) for n in (20, 62, 125, 251)],
-            *[r2(ls.iloc[-n:].min()) for n in (20, 62, 125, 251)],
+            *[r2(hs.iloc[-n:].max()) if win else None for n in (20, 62, 125, 251)],
+            *[r2(ls.iloc[-n:].min()) if win else None for n in (20, 62, 125, 251)],
             r2(cs.iloc[-20]) if len(cs) >= 21 else None,
             int(v[sym].iloc[-50:].mean()) if v[sym].iloc[-50:].notna().any() else None,
             r2(row.get("rs")), r2(row.get("score")),

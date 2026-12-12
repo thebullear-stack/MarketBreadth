@@ -124,14 +124,43 @@ const sg=(v,d=1)=>{if(v==null||isNaN(v))return '–';const r=+Number(v).toFixed(
 const pc=v=>v==null?'–':`<span class="${v>=0?'up':'dn'}">${sg(v*100)}%</span>`;
 const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent((r.x==='B'?'BSE:':'NSE:')+String(r.s).replace(/-BSE$/,''));
 const sym=r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
-let REFS=null,EOD=null,LIVE=null;
+let REFS=null,EOD=null,LIVE=null,STK=null;
 
+const fdt=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
 function rows(){return REFS.rows.map(a=>Object.fromEntries(REFS.cols.map((c,i)=>[c,a[i]])))}
 function read(p50,net,thr){if(p50>=60&&net>0)return 'Strong';if(p50<=40&&net<0)return 'Weak';if(p50>=50&&net>=0)return thr>=0?'Improving':'Neutral';if(p50<50&&net<=0)return thr<=0?'Deteriorating':'Neutral';return 'Neutral'}
 
+const W4=[[20,'1 month'],[62,'3 months'],[125,'6 months'],[251,'52 weeks']];
+// The market is closed and the daily build already includes this session when the fetched prices equal
+// the reference close for most stocks (weekends, holidays, evenings after the build). Comparing that
+// session against itself would be wrong, so the page then shows the dashboard's own figures for it.
+function settled(){
+  const R=REFS.rows,ci=REFS.cols.indexOf('pc'),q=LIVE.q||[];let n=0,m=0;
+  R.forEach((a,i)=>{const z=q[i];if(z&&a[ci]){n++;if(Math.abs(z[0]/a[ci]-1)<.002)m++}});
+  const dw=new Date((LIVE.d||'1970-01-01')+'T00:00:00Z').getUTCDay(),inS=dw>=1&&dw<=5&&LIVE.hm>='09:14'&&LIVE.hm<='15:36';
+  return n>100&&m/n>=(inS?.9:.6);
+}
+function closedData(){
+  const L=EOD.days.at(-1),S=STK.stocks,lv={};
+  REFS.rows.forEach((a,i)=>{const z=(LIVE.q||[])[i];if(z)lv[a[0]]=z});
+  const b={n:0,ew:0,a50:L.above50,w50:L.with50,a200:L.above200,w200:L.with200,up4:L.up4,dn4:L.dn4,up25:L.up25,dn25:L.dn25,adv:L.adv,dec:L.dec,
+    h:{20:L.nh1m,62:L.nh3m,125:L.nh6m,251:L.nh52},lo:{20:L.nl1m,62:L.nl3m,125:L.nl6m,251:L.nl52}};
+  const out={b,bo:[],nh:[],mv:[],ind:new Map(),W:W4,closed:true};
+  S.forEach(t=>{
+    const s={s:t.symbol,x:t.exch==='BSE'?'B':'N',n:t.name,i:t.industry,ltp:t.close,chg:(t.chg||0)/100,pace:null,rs:t.rs,score:t.score,hi:lv[t.symbol]?lv[t.symbol][1]:null};
+    if(t.breadth){b.n++;b.ew+=s.chg}
+    (t.pats||[]).forEach(x=>{if(x.s==='bo')out.bo.push({...s,k:x.k,piv:x.p,pace:x.vx})});
+    if(t.breakout&&t.pivot)out.bo.push({...s,k:'setup',piv:t.pivot});
+    if(t.at52)out.nh.push(s);
+    out.mv.push(s);
+    const g=out.ind.get(t.industry)||{n:0,up:0,h3:0};g.n++;if(s.chg>0)g.up++;if(t.at3m)g.h3++;out.ind.set(t.industry,g);
+  });
+  return out;
+}
+
 function compute(){
   const R=rows(),q=LIVE.q||[],out={b:{n:0,a50:0,w50:0,a200:0,w200:0,up4:0,dn4:0,up25:0,dn25:0,adv:0,dec:0,ew:0,h:{},lo:{}},bo:[],nh:[],mv:[],ind:new Map()};
-  const W=[[20,'1 month'],[62,'3 months'],[125,'6 months'],[251,'52 weeks']];W.forEach(([n])=>{out.b.h[n]=0;out.b.lo[n]=0});
+  const W=W4;W.forEach(([n])=>{out.b.h[n]=0;out.b.lo[n]=0});
   const [hh,mm]=(LIVE.hm||'15:30').split(':').map(Number),frac=Math.min(1,Math.max(.05,((hh*60+mm)-(9*60+15))/375));
   R.forEach((r,i)=>{
     const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty]=z;
@@ -151,39 +180,41 @@ function compute(){
   out.W=W;return out;
 }
 
-function render(){
-  const o=compute(),b=o.b,last=EOD.days.at(-1);
+async function render(){
+  const cl=settled();
+  if(cl&&!STK)STK=await getJSON(SITE+'data/stocks.json?v='+Date.now());
+  const o=cl?closedData():compute(),b=o.b,last=EOD.days.at(cl?-2:-1),asOf=EOD.meta.asOf;
   const p50=b.w50?100*b.a50/b.w50:0,p200=b.w200?100*b.a200/b.w200:0,net=b.h[20]-b.lo[20],thr=b.up25-b.dn25,rd=read(p50,net,thr);
   const today=new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),nowI=new Date(Date.now()+5.5*36e5),dow=nowI.getUTCDay(),live=LIVE.d===today&&LIVE.tick===today&&dow>=1&&dow<=5&&LIVE.hm>='09:14'&&LIVE.hm<='15:36';
   $('badge').classList.toggle('off',!live);
-  $('badgeT').textContent=live?`Live · ${LIVE.hm} IST`:`Market closed · last fetch ${LIVE.d} ${LIVE.hm} IST`;
-  $('stamp').textContent=`${nf(LIVE.n)} stocks priced · reference close ${REFS.asOf}`;
+  $('badgeT').textContent=live&&!cl?`Live · ${LIVE.hm} IST`:cl?`Market closed · ${fdt(asOf)} close`:`Market closed · last fetch ${LIVE.d} ${LIVE.hm} IST`;
+  $('stamp').textContent=cl?`Same figures as the dashboard for ${fdt(asOf)} · ${nf(STK.stocks.length)} stocks · prices fetched ${LIVE.d} ${LIVE.hm} IST`:`${nf(LIVE.n)} stocks priced · reference close ${REFS.asOf}`;
   const ew=b.n?100*b.ew/b.n:0;
   $('tick').innerHTML=(LIVE.idx||[]).map(([n,v,p])=>`<span>${esc(n)} <b>${nf(v,n.includes('VIX')?2:0)}</b> <span class="${(v>=p)!==n.includes('VIX')?'pos':'neg'}">${sg((v/p-1)*100,2)}%</span></span>`).join('')+
     `<span>Average stock today <b class="${ew>=0?'pos':'neg'}">${sg(ew,2)}%</b></span><span>Advancers / decliners <b>${b.adv} / ${b.dec}</b></span>`;
-  $('head').textContent=`${live?'Live':'Last session'}: breadth reads ${rd.toLowerCase()}, ${nf(p50,1)}% of ${b.w50} stocks above their 50-day average`;
-  const d50=p50-last.pct50;
-  const cells=[[nf(p50,1)+'%','above 50-day',`<i class="${d50>=0?'pos':'neg'}">${sg(d50,1)} pts vs last close</i>`],
-    [nf(p200,1)+'%','above 200-day',`<i>${sg(p200-last.pct200,1)} pts vs last close</i>`],
-    [`${b.h[20]} / ${b.lo[20]}`,'1-month highs / lows',`<i class="${net>=0?'pos':'neg'}">net ${sg(net,0)} · last close ${last.nh1m}/${last.nl1m}</i>`],
-    [`${b.up4} / ${b.dn4}`,'up / down 4%+',`<i>last close ${last.up4}/${last.dn4}</i>`],
+  $('head').textContent=`${live&&!cl?'Live':'Last session'+(cl?` (${fdt(asOf)})`:'')}: breadth reads ${rd.toLowerCase()}, ${nf(p50,1)}% of ${b.w50} stocks above their 50-day average`;
+  const d50=p50-last.pct50,pv=cl?fdt(last.date):'last close';
+  const cells=[[nf(p50,1)+'%','above 50-day',`<i class="${d50>=0?'pos':'neg'}">${sg(d50,1)} pts vs ${pv}</i>`],
+    [nf(p200,1)+'%','above 200-day',`<i>${sg(p200-last.pct200,1)} pts vs ${pv}</i>`],
+    [`${b.h[20]} / ${b.lo[20]}`,'1-month highs / lows',`<i class="${net>=0?'pos':'neg'}">net ${sg(net,0)} · ${pv} ${last.nh1m}/${last.nl1m}</i>`],
+    [`${b.up4} / ${b.dn4}`,'up / down 4%+',`<i>${pv} ${last.up4}/${last.dn4}</i>`],
     [sg(thr,0),'20-session thrust',`<i>${b.up25} up 25%+, ${b.dn25} down</i>`]];
   $('figs').innerHTML=cells.map(c=>`<div class="fg"><b>${c[0]}</b><span>${c[1]}</span><br>${c[2]}</div>`).join('');
   const R=[...o.W.map(([n,l])=>[l,b.h[n],b.lo[n]]),['4%+ today',b.up4,b.dn4],['25%+ in 20 sessions',b.up25,b.dn25]],mx=Math.max(1,...R.flatMap(r=>[r[1],r[2]]));
   $('lad').innerHTML=`<span class="small" style="text-align:right">Lows / down</span><span></span><span class="small">Highs / up</span>`+R.map(r=>`<div class="lb l"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
-  const I=[...o.ind.entries()].filter(([,g])=>g.n>=5).map(([i,g])=>({i,...g,p3:100*g.h3/g.n,pu:100*g.up/g.n})).sort((a,b)=>b.p3-a.p3||b.pu-a.pu).slice(0,16);
+  const I=[...o.ind.entries()].filter(([i,g])=>g.n>=5&&i!=='Other').map(([i,g])=>({i,...g,p3:100*g.h3/g.n,pu:100*g.up/g.n})).sort((a,b)=>b.p3-a.p3||b.pu-a.pu).slice(0,16);
   $('ind').innerHTML=I.map(g=>`<div class="row" title="${esc(g.i)}: ${g.h3} of ${g.n} at a 3-month high, ${g.up} up"><span class="nm">${esc(g.i)}</span><span class="bar2"><s style="width:${g.pu}%"></s><i style="width:${g.p3}%"></i></span><b>${nf(g.p3,0)}%</b></div>`).join('')||'<p class="small">No data yet.</p>';
   if(I[0])$('hInd').textContent=`Industries, live: ${I[0].i} leads`;
   const bo=o.bo.sort((a,b)=>(b.pace||0)-(a.pace||0));
-  $('hBo').textContent=`Breaking out now: ${bo.length} stock${bo.length===1?'':'s'}`;
-  $('boT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Pattern</th><th>Pivot</th><th>Price</th><th>Above pivot</th><th>Day</th><th>Vol pace</th><th>RS</th><th>Score</th></tr></thead><tbody>${bo.map(s=>`<tr><td>${sym(s)}</td><td class="l"><span class="tag">${esc(NAMES[s.k]||s.k)}</span></td><td>${nf(s.piv,2)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.ltp/s.piv-1)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td><td>${s.score==null?'–':nf(s.score)+'/9'}</td></tr>`).join('')||'<tr><td colspan="9" class="l small">No pattern or setup pivot crossed yet today.</td></tr>'}</tbody>`;
+  $('hBo').textContent=`${cl?`Broke out on ${fdt(asOf)}`:'Breaking out now'}: ${bo.length} stock${bo.length===1?'':'s'}`;
+  $('boT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Pattern</th><th>Pivot</th><th>Price</th><th>Above pivot</th><th>Day</th><th>Vol pace</th><th>RS</th><th>Score</th></tr></thead><tbody>${bo.map(s=>`<tr><td>${sym(s)}</td><td class="l"><span class="tag">${esc(NAMES[s.k]||s.k)}</span></td><td>${nf(s.piv,2)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.ltp/s.piv-1)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td><td>${s.score==null?'–':nf(s.score)+'/9'}</td></tr>`).join('')||`<tr><td colspan="9" class="l small">${cl?'No breakouts in that session.':'No pattern or setup pivot crossed yet today.'}</td></tr>`}</tbody>`;
   const nh=o.nh.sort((a,b)=>b.chg-a.chg).slice(0,40);
   $('nhT').innerHTML=`<thead><tr><th>Stock</th><th>Price</th><th>Day</th><th>Vol pace</th><th>RS</th></tr></thead><tbody>${nh.map(s=>`<tr><td>${sym(s)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td></tr>`).join('')||'<tr><td colspan="5" class="l small">None yet today.</td></tr>'}</tbody>`;
   const mv=o.mv.sort((a,b)=>b.chg-a.chg),top=[...mv.slice(0,12),...mv.slice(-8).reverse()];
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
-  $('note').hidden=!mismatch;if(mismatch)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  $('foot').textContent=`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
+  $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
+  $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
@@ -192,12 +223,12 @@ async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(
   return false}return true}
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
-    if(await loadLive())render();}catch(e){$('head').textContent='Could not load data: '+e.message}
-  setInterval(async()=>{try{const t=LIVE&&LIVE.t;if(await loadLive()&&LIVE.t!==t){if(LIVE.refs!==REFS.asOf)REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());render()}}catch{}},60000);
+    if(await loadLive())await render();}catch(e){$('head').textContent='Could not load data: '+e.message}
+  setInterval(async()=>{try{const t=LIVE&&LIVE.t;if(await loadLive()&&LIVE.t!==t){if(LIVE.refs!==REFS.asOf){REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());EOD=await getJSON(SITE+'data/breadth.json?v='+Date.now());STK=null}await render()}}catch{}},60000);
 }
 $('refresh').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Refreshing…';
   try{const r=await getJSON('/api/refresh',{method:'POST'});b.textContent=r.queued?'Fetching (≈1 min)…':'Just refreshed';if(r.queued&&!LIVE.q)loadLive();
-    setTimeout(async()=>{if(await loadLive())render();b.textContent='Refresh now';b.disabled=false},r.queued?75000:3000)}catch{b.textContent='Refresh now';b.disabled=false}});
+    setTimeout(async()=>{try{if(await loadLive())await render()}catch{}b.textContent='Refresh now';b.disabled=false},r.queued?75000:3000)}catch{b.textContent='Refresh now';b.disabled=false}});
 start();
 }
 </script>
