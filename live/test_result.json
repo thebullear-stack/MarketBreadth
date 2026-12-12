@@ -1,5 +1,5 @@
 {
- "ran": "2026-12-12T08:31+00:00",
+ "ran": "2026-12-12T09:39+00:00",
  "steps": [
   {
    "step": "secrets present",
@@ -23,21 +23,21 @@
    "ok": true,
    "returned": 25,
    "withPrice": 25,
-   "seconds": 0.43
+   "seconds": 0.25
   },
   {
    "step": "market feed x50",
    "ok": true,
    "returned": 50,
    "withPrice": 50,
-   "seconds": 0.3
+   "seconds": 0.26
   },
   {
    "step": "market feed x100",
    "ok": false,
    "returned": 0,
    "withPrice": 0,
-   "seconds": 0.28
+   "seconds": 0.27
   }
  ],
  "runner": {
