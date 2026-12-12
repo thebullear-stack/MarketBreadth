@@ -1,12 +1,49 @@
 {
- "ran": "2026-12-12T08:27+00:00",
+ "ran": "2026-12-12T08:31+00:00",
  "steps": [
   {
    "step": "secrets present",
+   "ok": true,
+   "missing": []
+  },
+  {
+   "step": "TOTP login",
+   "ok": true,
+   "tokenReceived": true
+  },
+  {
+   "step": "scrip master",
+   "ok": true,
+   "scripsInMaster": 2908,
+   "ourNseStocks": 1293,
+   "mapped": 1292
+  },
+  {
+   "step": "market feed x25",
+   "ok": true,
+   "returned": 25,
+   "withPrice": 25,
+   "seconds": 0.43
+  },
+  {
+   "step": "market feed x50",
+   "ok": true,
+   "returned": 50,
+   "withPrice": 50,
+   "seconds": 0.3
+  },
+  {
+   "step": "market feed x100",
    "ok": false,
-   "missing": [
-    "FP_TOTP_SECRET"
-   ]
+   "returned": 0,
+   "withPrice": 0,
+   "seconds": 0.28
   }
- ]
+ ],
+ "runner": {
+  "country": "US",
+  "org": "AS8075 Microsoft Corporation"
+ },
+ "maxScripsPerRequest": 50,
+ "requestsFor1300": 26
 }
