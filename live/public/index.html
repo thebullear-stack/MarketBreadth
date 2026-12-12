@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Breadth Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a live instrument for a trader and a few friends during market hours
+   IDEA the breadth gauge with its needle moving: same panel, live reading, time stamp
+   PICTURE the live highs-vs-lows ladder and "breaking out now" list
+   COLOUR aluminium ground, black band, orange pointer, green/red only for up/down
+   TYPE Geist
+   LAYOUT black band (status, ticker, headline, figures); then two-column panels stacking under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1c1d20);--ink:light-dark(#0b0b0c,#ececed);--mute:light-dark(#555962,#a3a6ad);--rule:light-dark(#c7c9ce,#34363b);--acc:#ff4f00;--up:light-dark(#17804a,#41c27a);--dn:light-dark(#c4301c,#ff6b55);--band:#0b0b0c;--bandInk:#f3f3f4}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.tight{padding-top:0}
+.top{background:var(--band);color:var(--bandInk)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:16px;font-weight:600;font-size:14px;background:#1f2a1f;color:#7ee2a2}
+.badge.off{background:#2a2420;color:#f4a77f}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.badge:not(.off) .dot{animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.badge .dot{animation:none}}
+.bar .sp{flex:1}
+.top button,.top a.btn{font:inherit;font-size:14px;min-height:36px;padding:4px 12px;border-radius:6px;border:1px solid #34363b;background:#1c1d20;color:#f3f3f4;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.tick{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;color:#c9cbd0;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid #2a2b2f}
+.tick b{color:#fff}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 18px;max-width:26ch;text-wrap:balance}
+h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
+.sub{color:var(--mute);margin:0 0 14px;font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:1px;background:#2a2b2f;border:1px solid #2a2b2f}
+.fg{background:var(--band);padding:12px 14px}
+.fg b{display:block;font-size:clamp(22px,2.4vw,30px);font-weight:600;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fg span{font-size:13px;color:#a9abb1}
+.fg i{font-style:normal;font-size:13px;white-space:nowrap}
+.pos{color:#41c27a}.neg{color:#ff6b55}.up{color:var(--up)}.dn{color:var(--dn)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:18px}
+.lad{display:grid;grid-template-columns:minmax(0,1fr) 7.5em minmax(0,1fr);gap:6px 8px;align-items:center;font-size:14px}
+.lad .nm{text-align:center;color:var(--mute);font-size:13px;line-height:1.2}
+.lb{display:flex;align-items:center;gap:6px;height:22px}.lb.l{flex-direction:row-reverse}
+.lb i{display:block;height:16px;border-radius:2px;min-width:2px}
+.lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
+.rows{display:grid;gap:6px}
+.row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
+.row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.bar2{height:14px;background:color-mix(in srgb,var(--ink) 8%,transparent);border-radius:2px;position:relative}
+.bar2 i{position:absolute;inset:0 auto 0 0;background:var(--acc);border-radius:2px}
+.bar2 s{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--acc) 35%,transparent);border-radius:2px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--mute);font-size:13px}
+th:first-child,td:first-child,.l{text-align:left}
+td{font-variant-numeric:tabular-nums}
+td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
+.tag{display:inline-block;padding:0 7px;border-radius:10px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--up) 18%,transparent)}
+.small{font-size:13px;color:var(--mute)}
+.note{background:var(--panel);border:1px solid var(--rule);border-left:3px solid var(--acc);padding:10px 14px;border-radius:6px;margin:0 0 16px;font-size:14px}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 3.8em}table{font-size:13px}th,td{padding:6px 5px}.lad{grid-template-columns:minmax(0,1fr) 5.5em minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <div class="bar"><span class="badge off" id="badge"><span class="dot"></span><span id="badgeT">Loading…</span></span>
+    <span class="small" style="color:#a9abb1" id="stamp"></span><span class="sp"></span>
+    <button id="refresh" type="button">Refresh now</button>
+    <a class="btn" href="https://thebullear-stack.github.io/MarketBreadth/" target="_blank" rel="noopener">Full dashboard</a>
+    <a class="btn" href="/logout">Sign out</a></div>
+  <div class="tick" id="tick"></div>
+  <h1 id="head">Reading live breadth…</h1>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<main>
+<section class="band"><div class="wrap">
+  <div class="note" id="note" hidden></div>
+  <div class="grid2">
+    <div class="panel"><h2 id="hLad">Fresh highs against fresh lows, today</h2>
+      <p class="sub">Stocks whose high (right) or low (left) so far today went past the extreme of each window.</p>
+      <div class="lad" id="lad"></div></div>
+    <div class="panel"><h2 id="hInd">Industries, live</h2>
+      <p class="sub">Share of each industry's stocks at a 3-month high today (solid) and share up on the day (pale). Industries with 5+ stocks.</p>
+      <div class="rows" id="ind"></div></div>
+  </div>
+</div></section>
+
+<section class="band tight"><div class="wrap panel">
+  <h2 id="hBo">Breaking out now</h2>
+  <p class="sub">Stocks whose price today went above the pivot of a chart pattern or a contraction setup from the last close. <b>Vol pace</b> is volume so far against the 50-day average, scaled to the time of day (1.0× = normal; 1.5×+ is what breakouts want).</p>
+  <div class="scroll"><table id="boT"></table></div>
+</div></section>
+
+<section class="band tight"><div class="wrap grid2">
+  <div class="panel"><h2>New 52-week highs today</h2><p class="sub">Day's high above the previous 52-week high.</p><div class="scroll"><table id="nhT"></table></div></div>
+  <div class="panel"><h2>Top movers</h2><p class="sub">Biggest gainers and losers among liquid stocks.</p><div class="scroll"><table id="mvT"></table></div></div>
+</div></section>
+
+<footer class="band small"><div class="wrap">
+  <p>Private page for invited users only. Live prices from the owner's 5paisa account, refreshed every 15 minutes from 9:15 am to 3:30 pm IST; reference levels from the last close. Market information, not investment advice.</p>
+  <p id="foot"></p>
+</div></footer>
+
+<script>
+{
+const SITE='https://thebullear-stack.github.io/MarketBreadth/';
+const NAMES={cwh:'Cup with handle',cup:'Cup',db:'Double bottom',flat:'Flat base',base:'Consolidation',vcp:'VCP',htf:'High tight flag',ipo:'IPO base',setup:'Contraction setup'};
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=(v,d=0)=>v==null||isNaN(v)?'–':Number(v).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=(v,d=1)=>{if(v==null||isNaN(v))return '–';const r=+Number(v).toFixed(d);return (r>0?'+':'')+nf(r===0?0:r,d)};
+const pc=v=>v==null?'–':`<span class="${v>=0?'up':'dn'}">${sg(v*100)}%</span>`;
+const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent((r.x==='B'?'BSE:':'NSE:')+String(r.s).replace(/-BSE$/,''));
+const sym=r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
+let REFS=null,EOD=null,LIVE=null;
+
+function rows(){return REFS.rows.map(a=>Object.fromEntries(REFS.cols.map((c,i)=>[c,a[i]])))}
+function read(p50,net,thr){if(p50>=60&&net>0)return 'Strong';if(p50<=40&&net<0)return 'Weak';if(p50>=50&&net>=0)return thr>=0?'Improving':'Neutral';if(p50<50&&net<=0)return thr<=0?'Deteriorating':'Neutral';return 'Neutral'}
+
+function compute(){
+  const R=rows(),q=LIVE.q||[],out={b:{n:0,a50:0,w50:0,a200:0,w200:0,up4:0,dn4:0,up25:0,dn25:0,adv:0,dec:0,ew:0,h:{},lo:{}},bo:[],nh:[],mv:[],ind:new Map()};
+  const W=[[20,'1 month'],[62,'3 months'],[125,'6 months'],[251,'52 weeks']];W.forEach(([n])=>{out.b.h[n]=0;out.b.lo[n]=0});
+  const [hh,mm]=(LIVE.hm||'15:30').split(':').map(Number),frac=Math.min(1,Math.max(.05,((hh*60+mm)-(9*60+15))/375));
+  R.forEach((r,i)=>{
+    const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty]=z;
+    const base=(pcq&&r.pc&&Math.abs(pcq/r.pc-1)>.005)?pcq:(r.pc||pcq);const chg=ltp/base-1;
+    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace};
+    if(r.b){const b=out.b;b.n++;b.ew+=chg;if(chg>0)b.adv++;else if(chg<0)b.dec++;
+      if(r.s49){b.w50++;if(ltp>r.s49/49)b.a50++}if(r.s199){b.w200++;if(ltp>r.s199/199)b.a200++}
+      if(chg>=.04)b.up4++;if(chg<=-.04)b.dn4++;
+      if(r.c20){const r20=ltp/r.c20-1;if(r20>=.25)b.up25++;if(r20<=-.25)b.dn25++}
+      W.forEach(([n])=>{if(r['h'+n]!=null&&hi>=r['h'+n])b.h[n]++;if(r['l'+n]!=null&&lo<=r['l'+n])b.lo[n]++})}
+    (r.pats||[]).forEach(([k,p])=>{if(hi>p)out.bo.push({...s,k,piv:p})});
+    if(r.sp&&hi>r.sp)out.bo.push({...s,k:'setup',piv:r.sp,stop:r.ss});
+    if(r.h251!=null&&hi>=r.h251)out.nh.push(s);
+    out.mv.push(s);
+    const g=out.ind.get(r.i)||{n:0,up:0,h3:0};g.n++;if(chg>0)g.up++;if(r.h62!=null&&hi>=r.h62)g.h3++;out.ind.set(r.i,g);
+  });
+  out.W=W;return out;
+}
+
+function render(){
+  const o=compute(),b=o.b,last=EOD.days.at(-1);
+  const p50=b.w50?100*b.a50/b.w50:0,p200=b.w200?100*b.a200/b.w200:0,net=b.h[20]-b.lo[20],thr=b.up25-b.dn25,rd=read(p50,net,thr);
+  const today=new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),live=LIVE.d===today&&LIVE.tick===today;
+  $('badge').classList.toggle('off',!live);
+  $('badgeT').textContent=live?`Live · ${LIVE.hm} IST`:`Market closed · last prices ${LIVE.tick||LIVE.d||'–'}`;
+  $('stamp').textContent=`${nf(LIVE.n)} stocks priced · reference close ${REFS.asOf}`;
+  const ew=b.n?100*b.ew/b.n:0;
+  $('tick').innerHTML=(LIVE.idx||[]).map(([n,v,p])=>`<span>${esc(n)} <b>${nf(v,n.includes('VIX')?2:0)}</b> <span class="${(v>=p)!==n.includes('VIX')?'pos':'neg'}">${sg((v/p-1)*100,2)}%</span></span>`).join('')+
+    `<span>Average stock today <b class="${ew>=0?'pos':'neg'}">${sg(ew,2)}%</b></span><span>Advancers / decliners <b>${b.adv} / ${b.dec}</b></span>`;
+  $('head').textContent=`${live?'Live':'Last session'}: breadth reads ${rd.toLowerCase()}, ${nf(p50,1)}% of ${b.w50} stocks above their 50-day average`;
+  const d50=p50-last.pct50;
+  const cells=[[nf(p50,1)+'%','above 50-day',`<i class="${d50>=0?'pos':'neg'}">${sg(d50,1)} pts vs last close</i>`],
+    [nf(p200,1)+'%','above 200-day',`<i>${sg(p200-last.pct200,1)} pts vs last close</i>`],
+    [`${b.h[20]} / ${b.lo[20]}`,'1-month highs / lows',`<i class="${net>=0?'pos':'neg'}">net ${sg(net,0)} · last close ${last.nh1m}/${last.nl1m}</i>`],
+    [`${b.up4} / ${b.dn4}`,'up / down 4%+',`<i>last close ${last.up4}/${last.dn4}</i>`],
+    [sg(thr,0),'20-session thrust',`<i>${b.up25} up 25%+, ${b.dn25} down</i>`]];
+  $('figs').innerHTML=cells.map(c=>`<div class="fg"><b>${c[0]}</b><span>${c[1]}</span><br>${c[2]}</div>`).join('');
+  const R=[...o.W.map(([n,l])=>[l,b.h[n],b.lo[n]]),['4%+ today',b.up4,b.dn4],['25%+ in 20 sessions',b.up25,b.dn25]],mx=Math.max(1,...R.flatMap(r=>[r[1],r[2]]));
+  $('lad').innerHTML=`<span class="small" style="text-align:right">Lows / down</span><span></span><span class="small">Highs / up</span>`+R.map(r=>`<div class="lb l"><i style="width:${r[2]/mx*85}%;background:var(--dn)"></i><b>${r[2]}</b></div><span class="nm">${r[0]}</span><div class="lb"><i style="width:${r[1]/mx*85}%;background:var(--up)"></i><b>${r[1]}</b></div>`).join('');
+  const I=[...o.ind.entries()].filter(([,g])=>g.n>=5).map(([i,g])=>({i,...g,p3:100*g.h3/g.n,pu:100*g.up/g.n})).sort((a,b)=>b.p3-a.p3||b.pu-a.pu).slice(0,16);
+  $('ind').innerHTML=I.map(g=>`<div class="row" title="${esc(g.i)}: ${g.h3} of ${g.n} at a 3-month high, ${g.up} up"><span class="nm">${esc(g.i)}</span><span class="bar2"><s style="width:${g.pu}%"></s><i style="width:${g.p3}%"></i></span><b>${nf(g.p3,0)}%</b></div>`).join('')||'<p class="small">No data yet.</p>';
+  if(I[0])$('hInd').textContent=`Industries, live: ${I[0].i} leads`;
+  const bo=o.bo.sort((a,b)=>(b.pace||0)-(a.pace||0));
+  $('hBo').textContent=`Breaking out now: ${bo.length} stock${bo.length===1?'':'s'}`;
+  $('boT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Pattern</th><th>Pivot</th><th>Price</th><th>Above pivot</th><th>Day</th><th>Vol pace</th><th>RS</th><th>Score</th></tr></thead><tbody>${bo.map(s=>`<tr><td>${sym(s)}</td><td class="l"><span class="tag">${esc(NAMES[s.k]||s.k)}</span></td><td>${nf(s.piv,2)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.ltp/s.piv-1)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td><td>${s.score==null?'–':nf(s.score)+'/9'}</td></tr>`).join('')||'<tr><td colspan="9" class="l small">No pattern or setup pivot crossed yet today.</td></tr>'}</tbody>`;
+  const nh=o.nh.sort((a,b)=>b.chg-a.chg).slice(0,40);
+  $('nhT').innerHTML=`<thead><tr><th>Stock</th><th>Price</th><th>Day</th><th>Vol pace</th><th>RS</th></tr></thead><tbody>${nh.map(s=>`<tr><td>${sym(s)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td><td>${s.rs==null?'–':nf(s.rs)}</td></tr>`).join('')||'<tr><td colspan="5" class="l small">None yet today.</td></tr>'}</tbody>`;
+  const mv=o.mv.sort((a,b)=>b.chg-a.chg),top=[...mv.slice(0,12),...mv.slice(-8).reverse()];
+  $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
+  const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
+  $('note').hidden=!mismatch;if(mismatch)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
+  $('foot').textContent=`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
+}
+
+async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
+async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';return false}return true}
+async function start(){
+  try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
+    if(await loadLive())render();}catch(e){$('head').textContent='Could not load data: '+e.message}
+  setInterval(async()=>{try{const t=LIVE&&LIVE.t;if(await loadLive()&&LIVE.t!==t){if(LIVE.refs!==REFS.asOf)REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());render()}}catch{}},60000);
+}
+$('refresh').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Refreshing…';
+  try{const r=await getJSON('/api/refresh',{method:'POST'});b.textContent=r.queued?'Fetching (≈20 s)…':'Just refreshed';
+    setTimeout(async()=>{if(await loadLive())render();b.textContent='Refresh now';b.disabled=false},r.queued?22000:3000)}catch{b.textContent='Refresh now';b.disabled=false}});
+start();
+}
+</script>
+</body>
+</html>

@@ -698,6 +698,74 @@ def build_industries(st: pd.DataFrame) -> pd.DataFrame:
 
 # --------------------------------------------------------------------------- output
 
+# --------------------------------------------------------------------------- live reference file
+
+FP_SCRIP = "https://Openapi.5paisa.com/VendorsAPI/Service1.svc/ScripMaster/segment/{seg}"
+REF_COLS = ["s", "x", "code", "b", "i", "n", "pc", "s49", "s199", "h20", "h62", "h125", "h251",
+            "l20", "l62", "l125", "l251", "c20", "vavg", "rs", "score", "sp", "ss", "pats"]
+
+
+def fivepaisa_codes(uni: pd.DataFrame) -> dict[str, list]:
+    """symbol -> [exchange letter, 5paisa scrip code] from 5paisa's public scrip masters."""
+    out: dict[str, list] = {}
+    isin_of = dict(zip(uni["symbol"], uni.get("isin", pd.Series(dtype=str))))
+    exch_of = dict(zip(uni["symbol"], uni["exch"]))
+    for seg, letter in (("nse_eq", "N"), ("bse_eq", "B")):
+        r = requests.get(FP_SCRIP.format(seg=seg), headers=HEADERS, timeout=60)
+        r.raise_for_status()
+        t = pd.read_csv(io.StringIO(r.text), dtype=str)
+        t = t[t["Series"].isin(["EQ", "BE", "A", "B", "T", "X", "XT", "Z"]) | (letter == "B")]
+        by_sym = {sd[:-3]: int(c) for sd, c in zip(t["ScripData"].fillna(""), t["ScripCode"]) if sd.endswith("_EQ")}
+        by_isin = {i: int(c) for i, c in zip(t["ISIN"].fillna(""), t["ScripCode"]) if i}
+        for sym, ex in exch_of.items():
+            if sym in out or (ex == "BSE") != (letter == "B"):
+                continue
+            code = (by_sym.get(sym) if letter == "N" else None) or by_isin.get(str(isin_of.get(sym) or ""))
+            if code:
+                out[sym] = [letter, code]
+    return out
+
+
+def build_refs(p: dict[str, pd.DataFrame], stocks: pd.DataFrame, uni: pd.DataFrame, as_of: str) -> None:
+    """Reference levels for the private live page: everything it needs to recompute breadth from a
+    live price, so the live engine only has to fetch prices (Cloudflare's free CPU limit is tiny)."""
+    codes = fivepaisa_codes(uni)
+    c, h, l, v = p["close"].ffill(limit=5), p["high"], p["low"], p["volume"]
+    st = stocks.set_index("symbol")
+
+    def r2(x):
+        return None if x is None or pd.isna(x) else round(float(x), 2)
+
+    rows, live_codes = [], []
+    for sym in st.index:
+        if sym not in codes or sym not in c.columns:
+            continue
+        cs = c[sym].dropna()
+        if len(cs) < 20:
+            continue
+        hs, ls = h[sym].reindex(cs.index), l[sym].reindex(cs.index)
+        row = st.loc[sym]
+        plist = row.get("pats") if isinstance(row.get("pats"), list) else []
+        pats = [[x["k"], x["p"]] for x in plist if x.get("s") == "f" and x.get("x", -99) >= -15]
+        setup = bool(row.get("setup")) if pd.notna(row.get("setup")) else False
+        rows.append([
+            sym, "B" if codes[sym][0] == "B" else "N", codes[sym][1], bool(row.get("breadth")),
+            row.get("industry"), row.get("name"), r2(cs.iloc[-1]),
+            r2(cs.iloc[-49:].sum()) if len(cs) >= 49 else None,
+            r2(cs.iloc[-199:].sum()) if len(cs) >= 199 else None,
+            *[r2(hs.iloc[-n:].max()) for n in (20, 62, 125, 251)],
+            *[r2(ls.iloc[-n:].min()) for n in (20, 62, 125, 251)],
+            r2(cs.iloc[-20]) if len(cs) >= 21 else None,
+            int(v[sym].iloc[-50:].mean()) if v[sym].iloc[-50:].notna().any() else None,
+            r2(row.get("rs")), r2(row.get("score")),
+            r2(row.get("pivot")) if setup else None, r2(row.get("stop")) if setup else None, pats])
+        live_codes.append([codes[sym][0], codes[sym][1]])
+    (OUT / "refs.json").write_text(json.dumps({"asOf": as_of, "cols": REF_COLS, "rows": rows},
+                                              separators=(",", ":")))
+    (OUT / "live_codes.json").write_text(json.dumps({"asOf": as_of, "codes": live_codes}, separators=(",", ":")))
+    print(f"  live reference file: {len(rows)} stocks with 5paisa codes")
+
+
 def to_records(df: pd.DataFrame) -> list[dict]:
     recs = df.astype(object).where(df.notna(), None).to_dict(orient="records")
     for r in recs:
@@ -817,6 +885,10 @@ def main() -> None:
     (OUT / "stocks.json").write_text(json.dumps(
         {"meta": meta, "stocks": to_records(stocks), "industries": to_records(inds)},
         separators=(",", ":")))
+    try:
+        build_refs({k: v[list_syms] for k, v in p.items()}, stocks, uni, meta["asOf"])
+    except Exception as e:                       # the live version is optional: never block the site
+        print(f"  live reference file not written: {e}")
     L = bo.iloc[-1]
     print(f"Done. {meta['asOf']}: {L['read']}, {L['pct50']}% above 50-day, 1M highs {L['nh1m']} / "
           f"lows {L['nl1m']}, up/down 4% {L['up4']}/{L['dn4']}; {len(inds)} industries; "

@@ -1,0 +1,60 @@
+name: Deploy Breadth Live
+
+# Installs the private live version (live/) as a Cloudflare Worker and copies the 5paisa keys and
+# the viewer access codes into it as encrypted Worker secrets. Runs when live/ changes, or manually.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["live/worker.js", "live/wrangler.toml", "live/public/**", ".github/workflows/live-deploy.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Storage (KV namespace "breadth-live")
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          id=$(curl -s -H "$auth" "$api?per_page=100" | python3 -c "import sys,json;d=json.load(sys.stdin);print(next((n['id'] for n in d.get('result') or [] if n['title']=='breadth-live'),''))")
+          if [ -z "$id" ]; then
+            id=$(curl -s -X POST -H "$auth" -H "Content-Type: application/json" -d '{"title":"breadth-live"}' "$api" | python3 -c "import sys,json;print(json.load(sys.stdin)['result']['id'])")
+            echo "created KV namespace"
+          fi
+          test -n "$id" || { echo "::error::Could not find or create the KV namespace. Check the Cloudflare token permissions."; exit 1; }
+          sed -i "s/__KV_ID__/$id/" live/wrangler.toml
+      - name: Deploy Worker
+        working-directory: live
+        run: npx --yes wrangler@4 deploy
+      - name: Copy secrets into the Worker
+        working-directory: live
+        env:
+          FP_USER_KEY: ${{ secrets.FP_USER_KEY }}
+          FP_ENCRYPTION_KEY: ${{ secrets.FP_ENCRYPTION_KEY }}
+          FP_USER_ID: ${{ secrets.FP_USER_ID }}
+          FP_CLIENT_CODE: ${{ secrets.FP_CLIENT_CODE }}
+          FP_PIN: ${{ secrets.FP_PIN }}
+          FP_TOTP_SECRET: ${{ secrets.FP_TOTP_SECRET }}
+          LIVE_USERS: ${{ secrets.LIVE_USERS }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          names = ["FP_USER_KEY", "FP_ENCRYPTION_KEY", "FP_USER_ID", "FP_CLIENT_CODE", "FP_PIN", "FP_TOTP_SECRET", "LIVE_USERS"]
+          vals = {k: os.environ[k].strip() for k in names if os.environ.get(k, "").strip()}
+          missing = [k for k in names if k not in vals]
+          if missing:
+              print("::warning::Missing GitHub secrets: " + ", ".join(missing))
+          open("secrets.json", "w").write(json.dumps(vals))
+          EOF
+          npx --yes wrangler@4 secret bulk secrets.json
+          rm -f secrets.json

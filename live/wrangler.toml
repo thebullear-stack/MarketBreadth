@@ -1,0 +1,19 @@
+# Breadth Live: private intraday version. Deployed by .github/workflows/live-deploy.yml.
+name = "breadth-live"
+main = "worker.js"
+compatibility_date = "2025-01-15"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true          # every page goes through the sign-in check first
+
+[[kv_namespaces]]
+binding = "KV"
+id = "__KV_ID__"                 # filled in by the deploy workflow (namespace "breadth-live")
+
+[triggers]
+# Every 15 minutes, 03:00–10:45 UTC (08:30–16:15 IST), Mon–Fri; the Worker itself only refreshes
+# between 09:14 and 15:36 IST.
+crons = ["*/15 3-10 * * 1-5"]
