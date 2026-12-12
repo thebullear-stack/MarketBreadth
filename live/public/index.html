@@ -53,6 +53,14 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 .lb i{display:block;height:16px;border-radius:2px;min-width:2px}
 .lb[data-k],.row[data-k]{cursor:pointer;border-radius:4px}.lb[data-k]:hover,.row[data-k]:hover,.sel{outline:2px solid var(--acc);outline-offset:2px}
 .seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin:0 0 12px}.seg button{font:inherit;font-size:13px;padding:5px 12px;border:0;background:transparent;color:var(--ink);cursor:pointer}.seg button+button{border-left:1px solid var(--rule)}.seg button[aria-pressed=true]{background:var(--acc);color:#fff;font-weight:600}
+.dayR{font-size:14px;min-height:1.5em;margin:0 0 12px;font-variant-numeric:tabular-nums}.dayR b{font-weight:600}
+.dayG{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
+.dayC h3{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 4px}
+.dayC svg{width:100%;height:auto;display:block;overflow:visible;touch-action:pan-y}
+.dayC text{font-size:10px;fill:var(--mute);font-variant-numeric:tabular-nums}
+.dayC .grid{stroke:var(--rule);stroke-width:1}.dayC .zero{stroke:var(--mute);stroke-width:1}.dayC .ref{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
+.dayC .cur{stroke:var(--mute);stroke-width:1}
+@media(max-width:900px){.dayG{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
 .rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
@@ -90,6 +98,9 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 <main>
 <section class="band"><div class="wrap">
   <div class="note" id="note" hidden></div>
+  <div class="panel" id="dayP" hidden style="margin-bottom:20px"><h2 id="dayH">Breadth through the day</h2>
+    <p class="sub">One point per 15-minute refresh since 9:15. Move across a chart (or tap it) to read a time; the readout shows all four at that moment.</p>
+    <div class="dayR" id="dayR" aria-live="polite"></div><div class="dayG" id="dayG"></div></div>
   <div class="grid2">
     <div class="panel"><h2 id="hLad">Fresh highs against fresh lows, today</h2>
       <p class="sub">Stocks whose high (right) or low (left) so far today went past the extreme of each window. Click a bar to see the stocks.</p>
@@ -253,7 +264,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  O=o;pick(PICK,true);
+  O=o;pick(PICK,true);drawDay(cl,last);
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
@@ -272,6 +283,54 @@ function badge(){
   $('badge').title=stale?'Prices refresh every 15 minutes in market hours. Try Refresh now; if it stays old, the fetch job may be failing.':'';
 }
 setInterval(badge,30000);
+// Breadth through the day: four small charts on one 9:15-15:30 time axis (each its own scale; the last
+// shares one % scale for the average stock and the Nifty). Points come from live.day, one per fetch.
+let DAY=null;
+const dmin=hm=>{const [h,m]=hm.split(':').map(Number);return h*60+m-555};
+function drawDay(cl,last){
+  const P=(LIVE.day||[]).filter(p=>p&&p.hm);
+  if(cl||!P.length){$('dayP').hidden=true;DAY=null;return}
+  const C=[
+    {t:'% above 50-day average',v:p=>p.p50,f:v=>nf(v,1)+'%',ref:last&&last.pct50,refL:'last close'},
+    {t:'Advancers − decliners',v:p=>p.adv-p.dec,f:v=>sg(v,0),zero:1},
+    {t:'1-month highs − lows',v:p=>p.h-p.l,f:v=>sg(v,0),zero:1,ref:last&&last.nh1m-last.nl1m,refL:'last close'},
+    {t:'Average stock vs Nifty 50, % today',v:p=>p.ew,v2:p=>p.nf,f:v=>sg(v,2)+'%',zero:1}];
+  const W=300,H=130,L=36,R=8,T=8,B=18,x=m=>L+(W-L-R)*Math.max(0,Math.min(375,m))/375;
+  $('dayG').innerHTML=C.map((c,ci)=>{
+    const vals=P.flatMap(p=>[c.v(p),c.v2?c.v2(p):null]).filter(v=>v!=null);
+    if(c.zero)vals.push(0);if(c.ref!=null)vals.push(c.ref);
+    let lo=Math.min(...vals),hi=Math.max(...vals);if(hi-lo<1e-9){hi+=1;lo-=1}const pad=(hi-lo)*.12;lo-=pad;hi+=pad;
+    const y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));c.y=y;
+    const line=(g,cls,st)=>{const pts=P.filter(p=>g(p)!=null);return pts.length>1?`<path d="${pts.map((p,i)=>`${i?'L':'M'}${x(dmin(p.hm)).toFixed(1)},${y(g(p)).toFixed(1)}`).join('')}" fill="none" stroke="${st}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`:''};
+    const lp=P.at(-1),dot=(g,st)=>g(lp)==null?'':`<circle cx="${x(dmin(lp.hm))}" cy="${y(g(lp))}" r="4" fill="${st}" stroke="var(--panel)" stroke-width="2"/>`;
+    const ticks=[lo+pad,(lo+hi)/2,hi-pad];
+    return `<div class="dayC"><h3>${c.t}</h3><svg viewBox="0 0 ${W} ${H}" data-ci="${ci}" role="img" aria-label="${c.t} through the day">
+      ${ticks.map(v=>`<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-4}" y="${y(v)+3}" text-anchor="end">${c.f(v)}</text>`).join('')}
+      ${c.zero&&lo<0&&hi>0?`<line class="zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/>`:''}
+      ${c.ref!=null?`<line class="ref" x1="${L}" x2="${W-R}" y1="${y(c.ref)}" y2="${y(c.ref)}"/><text x="${W-R}" y="${y(c.ref)-3}" text-anchor="end">${c.refL}</text>`:''}
+      ${[['9:15',0],['12:00',165],['15:30',375]].map(([t,m],i)=>`<text x="${x(m)}" y="${H-4}" text-anchor="${['start','middle','end'][i]}">${t}</text>`).join('')}
+      ${c.v2?line(c.v2,'s2','var(--mute)'):''}${line(c.v,'s1','var(--acc)')}
+      ${c.v2?dot(c.v2,'var(--mute)'):''}${dot(c.v,'var(--acc)')}
+      ${c.v2&&P.length>1?`<text x="${x(dmin(lp.hm))-6}" y="${y(c.v(lp))+(c.v(lp)>=(c.v2(lp)??-1e9)?-7:13)}" text-anchor="end">Avg stock</text>${c.v2(lp)!=null?`<text x="${x(dmin(lp.hm))-6}" y="${y(c.v2(lp))+(c.v2(lp)>c.v(lp)?-7:13)}" text-anchor="end">Nifty</text>`:''}`:''}
+      <line class="cur" x1="0" x2="0" y1="${T}" y2="${H-B}" visibility="hidden"/>
+      <rect x="${L}" y="0" width="${W-L-R}" height="${H}" fill="transparent"/></svg></div>`}).join('');
+  DAY={P,C,x,W,L,R};dayRead(P.length-1);
+  $('dayH').textContent=`Breadth through the day: ${P.length} reading${P.length===1?'':'s'} since ${P[0].hm}`;
+  $('dayP').hidden=false;
+}
+function dayRead(i,hover){
+  if(!DAY)return;const p=DAY.P[i],C=DAY.C;
+  $('dayR').innerHTML=`<b>${p.hm} IST</b> · ${nf(p.p50,1)}% above 50-day · advancers ${p.adv} / decliners ${p.dec} · 1-month highs ${p.h} / lows ${p.l} · average stock ${sg(p.ew,2)}%${p.nf!=null?` · Nifty ${sg(p.nf,2)}%`:''}`;
+  document.querySelectorAll('#dayG svg').forEach(svg=>{const c=C[+svg.dataset.ci],cx=DAY.x(dmin(p.hm)),cur=svg.querySelector('.cur');
+    cur.setAttribute('x1',cx);cur.setAttribute('x2',cx);cur.setAttribute('visibility',hover?'visible':'hidden')});
+}
+function dayAt(e){
+  const svg=e.target.closest('#dayG svg');if(!svg||!DAY)return;
+  const r=svg.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*DAY.W,m=(vx-DAY.L)/(DAY.W-DAY.L-DAY.R)*375;
+  let bi=0,bd=1e9;DAY.P.forEach((p,i)=>{const d=Math.abs(dmin(p.hm)-m);if(d<bd){bd=d;bi=i}});dayRead(bi,true);
+}
+$('dayG').addEventListener('pointermove',dayAt);$('dayG').addEventListener('pointerdown',dayAt);
+$('dayG').addEventListener('pointerleave',()=>DAY&&dayRead(DAY.P.length-1));
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';
   try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&s.log.pending)$('head').textContent='Fetching prices (started '+s.log.at.slice(11)+' IST, takes about a minute)…';else if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}

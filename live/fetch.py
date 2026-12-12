@@ -72,6 +72,49 @@ def kv_put(ns: str, key: str, value: str) -> None:
         raise RuntimeError(f"Cloudflare KV write {key} failed: HTTP {r.status_code}")
 
 
+def kv_get(ns: str, key: str):
+    r = requests.get(f"{KV_API}/{ns}/values/{key}", headers={"Authorization": f"Bearer {CF_TOKEN}"}, timeout=30)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()
+
+
+# ---------------------------------------------------------------- breadth through the day
+def snapshot(q: list, refs: dict, idx: list, hm: str) -> dict | None:
+    """One point for the intraday breadth chart, computed like the page's live mode (breadth stocks
+    only). None when the market is closed and the reference file already holds this session (5paisa's
+    previous close then differs from the reference close for most stocks)."""
+    ci = {c: i for i, c in enumerate(refs["cols"])}
+    n = adv = dec = w50 = a50 = hh = ll = differ = priced = 0
+    ew = 0.0
+    for row, z in zip(refs["rows"], q):
+        if not z:
+            continue
+        ltp, hi, lo, pcq = z[0], z[1] or z[0], z[2] or z[0], z[3]
+        pc = row[ci["pc"]]
+        if pcq and pc:
+            priced += 1
+            differ += abs(pcq / pc - 1) > 0.001
+        base = pcq if (pcq and pc and abs(pcq / pc - 1) > 0.005) else (pc or pcq)
+        if not row[ci["b"]] or not base:
+            continue
+        chg = ltp / base - 1
+        n += 1; ew += chg; adv += chg > 0; dec += chg < 0
+        s49 = row[ci["s49"]]
+        if s49:
+            w50 += 1; a50 += ltp > s49 / 49
+        if row[ci["h20"]] is not None and hi >= row[ci["h20"]]:
+            hh += 1
+        if row[ci["l20"]] is not None and lo <= row[ci["l20"]]:
+            ll += 1
+    if not n or (priced > 100 and differ / priced >= 0.5):
+        return None
+    nifty = next(((v / p - 1) * 100 for name, v, p in idx if name == "Nifty 50" and p), None)
+    return {"hm": hm, "adv": adv, "dec": dec, "p50": round(100 * a50 / max(w50, 1), 1), "h": hh, "l": ll,
+            "ew": round(100 * ew / n, 2), "nf": None if nifty is None else round(nifty, 2)}
+
+
 # ---------------------------------------------------------------- 5paisa
 def login():
     from py5paisa import FivePaisaClient
@@ -140,7 +183,22 @@ def main() -> int:
         if not got:
             raise RuntimeError("5paisa returned no prices")
         live = {"t": int(time.time() * 1000), "d": now.strftime("%Y-%m-%d"), "hm": now.strftime("%H:%M"),
-                "tick": last, "refs": codes.get("asOf"), "n": got, "q": q, "idx": idx}
+                "tick": last, "refs": codes.get("asOf"), "n": got, "q": q, "idx": idx, "day": []}
+        # Breadth through the day: keep today's earlier points, add this one in market hours.
+        try:
+            prev = kv_get(ns, "live") or {}
+            if prev.get("d") == live["d"]:
+                live["day"] = [p for p in prev.get("day") or [] if p.get("hm") != live["hm"]]
+            mins = now.hour * 60 + now.minute
+            if now.weekday() < 5 and 9 * 60 + 14 <= mins <= 15 * 60 + 36:
+                refs = requests.get(SITE + "data/refs.json", timeout=30).json()
+                if refs.get("asOf") == codes.get("asOf"):
+                    pt = snapshot(q, refs, idx, live["hm"])
+                    if pt:
+                        live["day"].append(pt)
+            live["day"].sort(key=lambda p: p["hm"])
+        except Exception as e:
+            print("intraday history skipped:", clean(e))
         kv_put(ns, "live", json.dumps(live, separators=(",", ":")))
         log.update(ok=True, priced=got, of=len(q), tick=last, idx=len(idx))
     except Exception as e:
