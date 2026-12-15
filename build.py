@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import zipfile
 import json
+import re
 import sys
 import time
 import traceback
@@ -994,6 +995,155 @@ def early_leaders(p: dict[str, pd.DataFrame], nifty: pd.Series, at: int | None =
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
+# Per-stock chart data for the dashboard's stock card: ~3 years of daily bars + 50/200-day averages.
+# Written to site/hist/ (published with the site, not committed: it would bloat the repository).
+HIST_DIR = OUT.parent / "hist"
+HIST_BARS = 756
+
+
+def hist_name(sym: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", lambda m: "_%02X" % ord(m.group()), sym)
+
+
+def write_hist(p: dict[str, pd.DataFrame], syms: list[str]) -> int:
+    HIST_DIR.mkdir(parents=True, exist_ok=True)
+    c = p["close"]
+    m50, m200 = c.rolling(50, min_periods=50).mean(), c.rolling(200, min_periods=200).mean()
+    t0 = c.index[-HIST_BARS] if len(c.index) > HIST_BARS else c.index[0]
+    n = 0
+    for s in syms:
+        df = pd.DataFrame({k: p[k][s] for k in ("open", "high", "low", "close", "volume")})
+        df["m50"], df["m200"] = m50[s], m200[s]
+        df = df.loc[t0:].dropna(subset=["close"])
+        if df.empty:
+            continue
+        r = lambda col, d=2: [None if pd.isna(v) else round(float(v), d) for v in df[col]]
+        o = df["open"].fillna(df["close"])
+        out = {"s": s, "t0": str(df.index[0].date()), "d": [(x - df.index[0]).days for x in df.index],
+               "o": [round(float(v), 2) for v in o], "h": r("high"), "l": r("low"), "c": r("close"),
+               "v": [0 if pd.isna(v) else int(v) for v in df["volume"]], "m50": r("m50"), "m200": r("m200")}
+        (HIST_DIR / f"{hist_name(s)}.json").write_text(json.dumps(out, separators=(",", ":")))
+        n += 1
+    return n
+
+
+# --------------------------------------------------------------------------- signal track record
+# Every signal the page shows is logged on the day it fires, then scored from later prices:
+# return after 5/10/20 sessions, the all-stock median over the same days, and whether the stop
+# was hit within 20 sessions. site/data/signals.json keeps the log; outcomes are refreshed daily.
+SIG_FILE = OUT / "signals.json"
+SIG_GAP = {"el": 250}           # same stock + same signal again within N sessions = not a new signal
+SIG_GAP_DEFAULT = 20
+SIG_KEEP = 520                  # sessions of history kept
+SIG_STOP = 0.08                 # default stop when the signal has none: 8% below entry
+
+
+def day_events(date: str, close: pd.Series, comp: pd.DataFrame, pat: pd.DataFrame, el: pd.DataFrame) -> list[dict]:
+    """Signals firing on one session. comp/pat/el = compass.compute, patterns.scan, early_leaders."""
+    ev = []
+
+    def add(s, k, st=None, x=None):
+        e = close.get(s)
+        if e is None or not np.isfinite(e) or e <= 0:
+            return
+        st = float(st) if st is not None and pd.notna(st) and 0 < float(st) < e else e * (1 - SIG_STOP)
+        ev.append({"d": date, "s": s, "k": k, "e": round(float(e), 2), "st": round(float(st), 2),
+                   **({"x": x} if x else {})})
+
+    for s, r in comp.iterrows():
+        if r.get("breakout") == True:  # noqa: E712 (numpy bools)
+            add(s, "bo", r.get("stop"))
+        if r.get("pause") == True:  # noqa: E712 (numpy bools)
+            add(s, "buy", r.get("pauseStop"))
+        if r.get("rsNHbp") == True:  # noqa: E712 (numpy bools)
+            add(s, "rsnh")
+    if "pats" in pat:
+        for s, lst in pat["pats"].items():
+            b = [x for x in (lst if isinstance(lst, list) else []) if x["s"] == "bo"]
+            if b:
+                add(s, "pat", b[0]["p"] * (1 - SIG_STOP), b[0]["k"])
+    for s, r in el.iterrows():
+        add(s, "el")
+        if r.get("elBO") == date:
+            add(s, "elbo")
+    return ev
+
+
+def sig_merge(log: list[dict], new: list[dict], dates: list[str]) -> list[dict]:
+    """Add new events unless the same stock gave the same signal within the gap."""
+    pos = {d: i for i, d in enumerate(dates)}
+    last, seen = {}, set()
+    for e in log:
+        key = (e["s"], e["k"])
+        last[key] = max(last.get(key, -1), pos.get(e["d"], -1))
+        seen.add((e["d"], e["s"], e["k"]))
+    for e in sorted(new, key=lambda e: e["d"]):
+        key, i = (e["s"], e["k"]), pos.get(e["d"], -1)
+        if (e["d"], e["s"], e["k"]) in seen:
+            continue
+        if key in last and 0 <= i - last[key] < SIG_GAP.get(e["k"], SIG_GAP_DEFAULT):
+            continue
+        log.append(e)
+        last[key] = i
+        seen.add((e["d"], e["s"], e["k"]))
+    return log
+
+
+def sig_outcomes(log: list[dict], p: dict[str, pd.DataFrame]) -> list[dict]:
+    """Fill r5/r10/r20 (%), b5/b10/b20 (all-stock median over the same sessions, %), hit (daily low
+    touched the stop within 20 sessions), mx (best high within 20 sessions, %), now (% to the latest
+    close) and n (sessions since the signal)."""
+    c = p["close"].ffill()
+    dates = [d.strftime("%Y-%m-%d") for d in c.index]
+    pos = {d: i for i, d in enumerate(dates)}
+    C = c.to_numpy(float)
+    L, H = p["low"].reindex_like(c).to_numpy(float), p["high"].reindex_like(c).to_numpy(float)
+    T = len(dates) - 1
+    bench = {}
+    for n in (5, 10, 20):
+        with np.errstate(all="ignore"):
+            med = np.nanmedian(C[n:] / C[:-n] - 1, axis=1) * 100
+        bench[n] = np.concatenate([med, np.full(n, np.nan)])
+    col = {s: j for j, s in enumerate(c.columns)}
+    out = []
+    for e in log:
+        i, j = pos.get(e["d"]), col.get(e["s"])
+        e = {k: v for k, v in e.items() if k in ("d", "s", "k", "e", "st", "x")}
+        if i is None or j is None:
+            out.append(e)
+            continue
+        e["n"] = T - i
+        if np.isfinite(C[T, j]):
+            e["now"] = round((C[T, j] / e["e"] - 1) * 100, 1)
+        for n in (5, 10, 20):
+            if i + n <= T and np.isfinite(C[i + n, j]):
+                e[f"r{n}"] = round((C[i + n, j] / e["e"] - 1) * 100, 1)
+                if np.isfinite(bench[n][i]):
+                    e[f"b{n}"] = round(float(bench[n][i]), 1)
+        if i < T:
+            lw, hw = L[i + 1:i + 21, j], H[i + 1:i + 21, j]
+            e["hit"] = bool(np.isfinite(lw).any() and np.nanmin(lw) <= e["st"])
+            if np.isfinite(hw).any():
+                e["mx"] = round((np.nanmax(hw) / e["e"] - 1) * 100, 1)
+        out.append(e)
+    return out
+
+
+def update_signals(p, comp, pat, el, as_of: str) -> dict:
+    try:
+        log = json.loads(SIG_FILE.read_text(encoding="utf-8"))["ev"]
+    except Exception:
+        log = []
+    dates = [d.strftime("%Y-%m-%d") for d in p["close"].index]
+    log = [e for e in log if e["d"] != as_of]          # a rerun of the same day replaces that day
+    log = sig_merge(log, day_events(as_of, p["close"].iloc[-1], comp, pat, el), dates)
+    keep = dates[-SIG_KEEP] if len(dates) > SIG_KEEP else ""
+    log = sorted((e for e in log if e["d"] >= keep), key=lambda e: (e["d"], e["k"], e["s"]))
+    res = {"asOf": as_of, "stop": SIG_STOP, "gap": SIG_GAP_DEFAULT, "ev": sig_outcomes(log, p)}
+    SIG_FILE.write_text(json.dumps(res, separators=(",", ":")))
+    return res
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     print("Universe...")
@@ -1111,6 +1261,15 @@ def main() -> None:
     (OUT / "stocks.json").write_text(json.dumps(
         {"meta": meta, "stocks": to_records(stocks), "industries": to_records(inds)},
         separators=(",", ":")))
+    try:
+        print(f"  chart files: {write_hist({k: v[list_syms] for k, v in p.items()}, list_syms)}")
+    except Exception as e:                       # charts are optional: never block the site
+        print(f"  chart files failed: {e}")
+    try:
+        sg = update_signals({k: v[list_syms] for k, v in p.items()}, comp, pat, el, meta["asOf"])
+        print(f"  signal log: {len(sg['ev'])} signals, {sum(e['d'] == meta['asOf'] for e in sg['ev'])} new today")
+    except Exception as e:                       # optional panel: never block the site
+        print(f"  signal log failed: {e}")
     try:
         mp = momentum_portfolio(p, meta["asOf"])
         if mp:

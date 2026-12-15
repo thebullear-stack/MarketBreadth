@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NSE Breadth Gauge</title>
 <meta name="claude:search" content="A market-breadth dashboard for Indian NSE stocks, updated after each close. It shows an index ticker, the share of stocks above their 50-day average over up to five years, fresh highs against fresh lows, daily read strips, industries at fresh highs, a momentum scanner, 52-week-high and RS-rating lists with TradingView exports, and a position-size calculator. Dark header band over an aluminium-grey instrument-panel layout with orange highlights.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Breadth">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -29,6 +35,32 @@ a{color:inherit}
 .tick span{white-space:nowrap;font-variant-numeric:tabular-nums}
 .tick b{color:#fff;font-weight:600}
 .meta{color:#a9abb1;font-size:14px;margin:0 0 10px}
+.meta .stale{color:#ffb020;font-weight:600}
+.jump{position:sticky;top:0;z-index:30;background:var(--band);border-top:1px solid #26272b;border-bottom:1px solid #26272b}
+.jump .wrap{display:flex;align-items:center;gap:12px;padding-top:6px;padding-bottom:6px}
+.jl{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}.jl::-webkit-scrollbar{display:none}
+.jl a{flex:none;color:#c9cbd0;text-decoration:none;font-size:14px;white-space:nowrap;padding:6px 10px;border-radius:6px}
+.jl a:hover,.jl a:focus-visible{background:#26272b;color:#fff}
+h2[id]{scroll-margin-top:64px}
+.look input{width:230px;min-height:36px;font-size:14px;background:#1c1d20;color:#fff;border:1px solid #3a3c41}
+.look input::placeholder{color:#8d9096}
+@media(max-width:700px){.look input{width:130px}}
+#card{width:min(980px,96vw);max-height:92vh;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink)}
+#card::backdrop{background:rgba(0,0,0,.55)}
+#cdB{padding:18px 20px}
+.cdTop{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.cdTop h2{margin:0;font-size:24px}.cdTop .px{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.cdBtns{display:flex;gap:6px;flex-wrap:wrap}
+#cdCh{height:360px;margin:12px 0 6px;border:1px solid var(--rule);border-radius:8px;position:relative}
+#cdCh .msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px}
+.cdLeg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:0 0 10px}.cdLeg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.cdG{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.cdG>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
+.cdG h3{font-size:13px;margin:0 0 6px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.cdG dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:14px}.cdG dt{color:var(--mute)}.cdG dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:800px){.cdG{grid-template-columns:1fr}}
+button.lnkb{min-height:0;padding:0;border:0;background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px;font:inherit;text-align:left;cursor:pointer}
+button.si{min-height:0;padding:0 5px;margin-left:4px;font-size:11px;line-height:16px;border-radius:4px;vertical-align:1px;color:var(--mute)}
 .meta a{color:#ffb08a;text-underline-offset:3px}
 h1{font-size:clamp(30px,4.2vw,48px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 22px;text-wrap:balance;max-width:24ch}
 h2{font-size:24px;line-height:1.15;letter-spacing:-.01em;font-weight:600;margin:0 0 6px;text-wrap:balance}
@@ -173,11 +205,18 @@ footer p{max-width:85ch}
   <h1 id="head">Reading market breadth…</h1>
   <div class="figs" id="figs"></div>
 </div></header>
+<nav class="jump" aria-label="Sections"><div class="wrap">
+  <div class="jl">
+    <a href="#hChart">Chart</a><a href="#hNext">What next</a><a href="#hLad">Highs/lows</a><a href="#hInd">Industries</a><a href="#hRot">Rotation</a><a href="#hBroad">Momentum scan</a><a href="#h52">52W highs</a><a href="#hRs">RS</a><a href="#hMp">Momentum portfolio</a><a href="#hCmp">Setup scanner</a><a href="#hEl">Early leaders</a><a href="#hSig">Track record</a><a href="#hLog">Day by day</a><a href="#hPz">Sizer</a><a href="guide.html">Guide</a>
+  </div>
+  <form class="look" id="lookF" role="search"><input id="lookQ" list="lookL" type="search" placeholder="Find a stock  ( / )" aria-label="Find a stock: symbol or name" autocomplete="off"><datalist id="lookL"></datalist></form>
+</div></nav>
 
+<dialog id="card" aria-labelledby="cdH"><div id="cdB"></div></dialog>
 <main>
 <section class="band"><div class="wrap">
   <div class="chartHead">
-    <div><h2>Breadth against the market</h2>
+    <div><h2 id="hChart">Breadth against the market</h2>
       <p class="sub" style="margin:0">Top: equal-weight index of every stock counted. Bottom: share of them above their 50-day average. The strip between is each day's read.</p></div>
     <div class="tabs" id="per" role="group" aria-label="Period">
       <button data-d="125">6M</button><button data-d="250">1Y</button><button data-d="750">3Y</button><button data-d="1250">5Y</button></div>
@@ -238,7 +277,7 @@ footer p{max-width:85ch}
 </div></section>
 
 <section class="band tight"><div class="wrap panel">
-  <h2>Broad momentum</h2>
+  <h2 id="hBroad">Broad momentum</h2>
   <p class="sub">Stocks that gained at least the chosen amount over the chosen number of sessions, and every industry ranked by the share of its stocks that pass. Pick an industry on the left to list only its stocks.</p>
   <form class="ctrl" id="scanF">
     <label>Gain of at least<select id="sGain"></select></label>
@@ -258,7 +297,7 @@ footer p{max-width:85ch}
 
 <section class="band tight"><div class="wrap grid2">
   <div class="panel">
-    <h2>52-week highs</h2>
+    <h2 id="h52">52-week highs</h2>
     <p class="sub">Highs use the intraday price.</p>
     <div class="ctrl">
       <label>Show<select id="nMode"><option value="atAth">New all-time highs today</option><option value="athRecent">New all-time high in the last 5 sessions</option><option value="athWithin">Within a % of the all-time high</option><option value="at52">New 52-week highs today</option><option value="at6m">New 6-month highs today</option><option value="at1m">New 1-month highs today</option><option value="within" selected>Within a % of the 52-week high</option></select></label>
@@ -269,7 +308,7 @@ footer p{max-width:85ch}
     <div class="acts"><span class="small" id="nearN"></span><button data-more="near">Show all</button><button data-csv="near">Download CSV</button><button data-copy="near">Copy for TradingView</button><button data-tv="near">TradingView file</button></div>
   </div>
   <div class="panel">
-    <h2>RS rating</h2>
+    <h2 id="hRs">RS rating</h2>
     <p class="sub">Relative strength from 1 to 99: the past year's return with the latest three months counted double, ranked against every listed stock with a full year of prices.</p>
     <div class="ctrl">
       <label>RS at least<input id="rsMin" type="number" value="80" min="1" max="99" step="1" inputmode="numeric"></label>
@@ -336,6 +375,20 @@ footer p{max-width:85ch}
   <p class="small">Test 2022–26 (monthly, 1,023 picks): median return over the next 6 months +13% vs +6.6% for all stocks; 69% rose vs 60%; 9% fell more than 20% vs 12%. A shortlist, not a buy list: many still fail, so start small with a stop.</p>
 </div></section>
 
+<section class="band tight" id="sigSec" hidden><div class="wrap panel">
+  <h2 id="hSig">Signal track record</h2>
+  <p class="sub">Every signal this page gives is logged on the day it appears, at that day's close, then checked against what the stock did next: the return after 5 and 20 sessions, the same for the median stock (so a good market does not flatter it), and whether the stop was touched within 20 sessions. Nothing is removed afterwards.</p>
+  <div class="ctrl">
+    <label>Period<select id="sigP"><option value="60">Last 3 months</option><option value="125">Last 6 months</option><option value="250">Last year</option><option value="9999">All</option></select></label>
+    <label>Signal<select id="sigK"><option value="">All signals</option></select></label>
+  </div>
+  <div class="scroll"><table id="sigS"></table></div>
+  <h3 class="small" style="margin:18px 0 6px">Signals, newest first</h3>
+  <div class="scroll"><table id="sigT"></table></div>
+  <div class="acts"><span class="small" id="sigN"></span><button data-more="sig">Show all</button><button data-csv="sig">Download CSV</button></div>
+  <p class="small" id="sigNote"></p>
+</div></section>
+
 <section class="band tight"><div class="wrap panel">
   <h2 id="hLog">Day by day</h2>
   <p class="sub">Every session in the period chosen above the chart, newest first.</p>
@@ -344,7 +397,7 @@ footer p{max-width:85ch}
 </div></section>
 
 <section class="band tight"><div class="wrap panel">
-  <h2>Position sizer</h2>
+  <h2 id="hPz">Position sizer</h2>
   <p class="sub">How many shares to trade so a stop-out costs only what you chose to risk, capped by the most capital you allow per trade. Runs in your browser; nothing is sent anywhere. A calculator, not a recommendation.</p>
   <div class="sizer">
     <form id="pz">
@@ -395,6 +448,14 @@ function ticker(){
   $('tick').innerHTML=it('nifty','Nifty 50')+it('midcap','Midcap 100')+it('smallcap','Smallcap 100')+it('vix','India VIX')+
     (I.niftyVs50!=null?`<span>Nifty vs 50-day <b>${sg(I.niftyVs50)}%</b></span>`:'')+(I.niftyFromHigh!=null?`<span>from 52-week high <b>${sg(I.niftyFromHigh)}%</b></span>`:'');
 }
+// The session the data should cover by now: today after 17:00 IST on a weekday, else the weekday before.
+// (NSE holidays are not known here, so on a holiday the warning shows too.)
+function expectedDate(){
+  const n=new Date(Date.now()+5.5*3600e3);let d=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate());
+  if(n.getUTCHours()<17)d-=864e5;
+  while([0,6].includes(new Date(d).getUTCDay()))d-=864e5;
+  return new Date(d).toISOString().slice(0,10);
+}
 function figures(){
   const L=days.at(-1),P=days.at(-6)||days[0],d50=L.pct50-P.pct50,net=L.nh1m-L.nl1m;
   const cells=[
@@ -406,6 +467,8 @@ function figures(){
   $('figs').innerHTML=cells.map(c=>`<div class="fg"><b>${c[0]}</b><span>${c[1]}</span><br>${c[2]}</div>`).join('');
   $('head').textContent=`Breadth reads ${L.read.toLowerCase()}: ${nf(L.pct50,1)}% of ${L.with50} liquid stocks are above their 50-day average`;
   $('meta').textContent=`NSE market breadth · close of ${fd(L.date,{weekday:'short',day:'numeric',month:'short',year:'numeric'})}`;
+  const ex=expectedDate();
+  if(L.date<ex)$('meta').insertAdjacentHTML('beforeend',` <span class="stale" title="The evening update normally arrives by about 16:50 IST">· Not updated yet: ${esc(fd(ex,{weekday:'short',day:'numeric',month:'short'}))} missing (market holiday, or the update is late)</span>`);
 }
 
 function nice(a,b,k){const r=(b-a)/k,p=10**Math.floor(Math.log10(r)),st=[1,2,2.5,5,10].map(f=>f*p).find(f=>f>=r);const o=[];for(let v=Math.ceil(a/st)*st;v<=b;v+=st)o.push(+v.toFixed(6));return o}
@@ -492,6 +555,7 @@ function nextUp(){
 }
 // Sector rotation: industry medians of 1-month (r20) and 3-month (r60) returns relative to all listed
 // stocks, in four quadrants. Cash hurdle 6.5% a year = about 1.6% over 3 months.
+let rotOf={};
 const ROTQ=[['lead','Leaders','var(--up)'],['gain','Gaining momentum','#2f6fdb'],['lose','Losing momentum','var(--acc)'],['lag','Laggards','var(--dn)']];
 function rotation(){
   const med=a=>{const x=a.filter(v=>v!=null).sort((p,q)=>p-q),m=x.length>>1;return x.length?(x.length%2?x[m]:(x[m-1]+x[m])/2):null};
@@ -499,6 +563,7 @@ function rotation(){
   S.stocks.forEach(s=>{(by[s.industry]=by[s.industry]||[]).push(s)});
   const I=Object.entries(by).filter(([k,v])=>v.length>=5&&k!=='Other').map(([k,v])=>{const m1=med(v.map(s=>s.r20)),m3=med(v.map(s=>s.r60));
     const x=m3-all3,y=m1-all1;return {k,n:v.length,m1,m3,x,y,cash:m3>1.6,q:x>=0?(y>=0?'lead':'lose'):(y>=0?'gain':'lag')}}).filter(g=>g.m1!=null&&g.m3!=null);
+  rotOf=Object.fromEntries(I.map(g=>[g.k,g]));
   const W=760,H=430,P=40,mx=Math.max(4,...I.map(g=>Math.abs(g.x)))*1.08,my=Math.max(3,...I.map(g=>Math.abs(g.y)))*1.08;
   const X=v=>W/2+v/mx*(W/2-P),Y=v=>H/2-v/my*(H/2-P),col=Object.fromEntries(ROTQ.map(q=>[q[0],q[2]]));
   const lab=[...I].sort((a,b)=>Math.hypot(b.x/mx,b.y/my)-Math.hypot(a.x/mx,a.y/my)).slice(0,10).map(g=>g.k);
@@ -636,6 +701,102 @@ function early(){
   $('hEl').textContent=`Early leaders: ${all.length} stocks (${bo} broke out)`;
   $('elN').textContent=`${rows.length} shown`;
 }
+// ---- Signal track record (data/signals.json from build.py)
+let SG=null;
+const SIGN={bo:'Contraction breakout',buy:'Tight-pause BUY',pat:'Pattern breakout',elbo:'Early leader breakout',el:'Early leader (new on list)',rsnh:'RS line high before price'};
+const sgMed=a=>{const x=a.filter(v=>v!=null&&isFinite(v)).sort((p,q)=>p-q),m=x.length>>1;return x.length?(x.length%2?x[m]:(x[m-1]+x[m])/2):null};
+const sgStop=e=>e.r20==null&&!e.hit?null:e.hit?+((e.st/e.e-1)*100).toFixed(1):e.r20;   // 20 sessions, or out at the stop
+function sigDraw(){
+  if(!SG||!SG.ev)return;
+  $('sigSec').hidden=false;
+  const P=+$('sigP').value,K=$('sigK').value;store.set('sig',{P,K});
+  const D=days.map(d=>d.date),cut=D[Math.max(0,D.length-P)];
+  const by=Object.fromEntries(ST().map(r=>[r.symbol,r]));
+  const E=SG.ev.filter(e=>e.d>=cut);
+  const pctOf=(a,f)=>a.length?100*a.filter(f).length/a.length:null,pp=v=>v==null?'–':nf(v,0)+'%';
+  const S2=Object.keys(SIGN).map(k=>{const a=E.filter(e=>e.k===k),f=a.filter(e=>e.r20!=null);
+    return {k,name:SIGN[k],n:a.length,f:f.length,up:pctOf(f,e=>e.r20>0),m5:sgMed(a.map(e=>e.r5)),m20:sgMed(f.map(e=>e.r20)),
+      ex:sgMed(f.map(e=>e.r20-(e.b20??0))),beat:pctOf(f,e=>e.r20>(e.b20??0)),hit:pctOf(a.filter(e=>e.n>=20),e=>e.hit),ws:sgMed(f.map(sgStop))}}).filter(r=>r.n);
+  table('sigS',[{h:'Signal',l:1,f:r=>`<button class="lnkb" data-sgk="${r.k}">${esc(r.name)}</button>`,sv:r=>r.name},
+    {h:'Signals',f:r=>r.n},{h:'Scored',f:r=>`<span title="Signals at least 20 sessions old">${r.f}</span>`,sv:r=>r.f},
+    {h:'5-day median',f:r=>pc(r.m5),sv:r=>r.m5},{h:'20-day median',f:r=>pc(r.m20),sv:r=>r.m20},
+    {h:'vs median stock',f:r=>pc(r.ex),sv:r=>r.ex},{h:'Beat the market',f:r=>pp(r.beat),sv:r=>r.beat},
+    {h:'Up after 20',f:r=>pp(r.up),sv:r=>r.up},{h:'Stop hit',f:r=>pp(r.hit),sv:r=>r.hit},
+    {h:'With stop',f:r=>`<span title="Median result if you sold at the stop when it was touched, else after 20 sessions">${r.ws==null?'–':pc(r.ws)}</span>`,sv:r=>r.ws}],S2,'sigS');
+  const rows=E.filter(e=>!K||e.k===K).map(e=>({...(by[e.s]||{symbol:e.s,name:e.s,industry:''}),ev:e,sgD:e.d,sgK:SIGN[e.k],sgE:e.e,sgSt:e.st,sgR5:e.r5,sgR20:e.r20,sgX:e.r20!=null?+(e.r20-(e.b20??0)).toFixed(1):null,sgHit:e.hit?'yes':'',sgNow:e.now}))
+    .sort((a,b)=>b.ev.d.localeCompare(a.ev.d)||a.symbol.localeCompare(b.symbol));
+  table('sigT',[{h:'Date',l:1,f:r=>esc(fd(r.ev.d,{day:'numeric',month:'short',year:'2-digit'})),sv:r=>r.ev.d},cSym,
+    {h:'Signal',l:1,f:r=>esc(SIGN[r.ev.k])+(r.ev.x?` <span class="small">${esc(PN()[r.ev.x]||r.ev.x)}</span>`:''),sv:r=>r.ev.k},
+    {h:'Entry',f:r=>nf(r.ev.e,2),sv:r=>r.ev.e},{h:'Stop',f:r=>`${nf(r.ev.st,2)} <span class="small">${nf((r.ev.st/r.ev.e-1)*100,1)}%</span>`,sv:r=>r.ev.st/r.ev.e},
+    {h:'5-day',f:r=>pc(r.ev.r5),sv:r=>r.ev.r5},{h:'20-day',f:r=>pc(r.ev.r20),sv:r=>r.ev.r20},
+    {h:'vs market',f:r=>r.sgX==null?'–':pc(r.sgX),sv:r=>r.sgX},{h:'Best',f:r=>`<span title="Highest high within 20 sessions">${pc(r.ev.mx)}</span>`,sv:r=>r.ev.mx},
+    {h:'Stop hit',l:1,f:r=>r.ev.hit?'<span class="dn">hit</span>':r.ev.n<20?`<span class="small">open · ${r.ev.n} sessions</span>`:'no',sv:r=>r.ev.hit?1:0},
+    {h:'Since signal',f:r=>pc(r.ev.now),sv:r=>r.ev.now}],rows,'sig');
+  $('sigN').textContent=`${rows.length} signal${rows.length===1?'':'s'}`;
+  const first=SG.ev.length?SG.ev[0].d:null;
+  $('hSig').textContent=`Signal track record${S2.length?': '+S2.reduce((a,r)=>a+r.n,0)+' signals':''}`;
+  $('sigNote').textContent=`Log starts ${first?fd(first,{day:'numeric',month:'short',year:'numeric'}):'–'}. Days before the log went live (16 Dec 2026) were replayed from price history with today's stock list, which flatters them a little (stocks that later collapsed or were delisted are missing). Signals at the close; a real fill can be worse. The same stock and signal again within ${SG.gap} sessions counts once; an early leader counts once a year. Stop = the signal's own stop, or ${SG.stop*100}% below entry where it has none.`;
+}
+document.querySelector('.jl').addEventListener('wheel',e=>{const j=e.currentTarget;if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&j.scrollWidth>j.clientWidth){j.scrollLeft+=e.deltaY;e.preventDefault()}},{passive:false});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-sgk]');if(b){$('sigK').value=b.dataset.sgk;sigDraw();$('sigT').scrollIntoView({behavior:'smooth',block:'start'})}});
+// ---- Stock card: everything the dashboard knows about one stock, plus a quick chart.
+const histName=s=>String(s).replace(/[^A-Za-z0-9_-]/g,c=>'_'+c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0'));
+let LWC=null,cdChart=null;
+function loadLWC(){return LWC||(LWC=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';sc.onload=()=>ok(window.LightweightCharts);sc.onerror=no;document.head.append(sc)}))}
+function lookup(sym){
+  const r=ST().find(x=>x.symbol===sym);if(!r)return;
+  const row=(k,v)=>v==null||v===''?'':`<dt>${k}</dt><dd>${v}</dd>`,yd=d=>fd(d,{day:'numeric',month:'short',year:'2-digit'});
+  const ind=S.industries.findIndex(i=>i.industry===r.industry),rq=rotOf[r.industry],QN={lead:'Leader',gain:'Gaining momentum',lose:'Losing momentum',lag:'Laggard'};
+  const mp=MP&&MP.u?Object.values(MP.u).map(u=>{const R=u.rules.r6,t=R.today.find(x=>x.s===sym),h=R.hold.find(x=>x.s===sym);
+    return t||h?row('Top 30 · '+esc(u.name),(t?`#${t.rk} today`:'out today')+(h?` · held since ${esc(yd(h.bd))}`:'')):''}).join(''):'';
+  const sig=Object.keys(SIGS).filter(k=>r[k]).map(k=>`<span class="sig" style="color:${SIGS[k][1]}">${SIGS[k][0]}</span>`).join(' ');
+  const pats=(r.pats||[]).map(patChip).join('');
+  const lv=[];                                  // price lines on the chart
+  if(r.breakout||r.setup)lv.push(['Pivot',r.pivot,'#2f6fdb'],['Stop',r.stop,'#c4301c']);
+  if(r.pause)lv.push(['Pause pivot',r.pausePivot,'#2f6fdb'],['Pause stop',r.pauseStop,'#c4301c']);
+  (r.pats||[]).slice(0,2).forEach(x=>lv.push([PN()[x.k]+' pivot',x.p,'#7b4bd6']));
+  if(r.elPeak!=null)lv.push(['Old peak',r.elPeak,'#ff4f00']);
+  const ent=r.breakout?[r.pivot,r.stop]:r.pause?[r.pausePivot,r.pauseStop]:(r.pats&&r.pats[0])?[r.pats[0].p,+(r.pats[0].p*0.92).toFixed(2)]:null;
+  $('cdB').innerHTML=`<div class="cdTop"><div><h2 id="cdH">${esc(r.symbol)}${r.exch==='BSE'?' <span class="bse">BSE</span>':''}</h2><div class="small">${esc(r.name)} · ${esc(r.industry)}</div></div>
+    <div><span class="px">₹${nf(r.close,2)}</span> ${pc(r.chg)}</div>
+    <div class="cdBtns"><a class="btn" href="${tv(r)}" target="_blank" rel="noopener"><button type="button">TradingView ↗</button></a>${ent?`<button type="button" id="cdSz">Size this</button>`:''}<button type="button" id="cdX" aria-label="Close">Close ✕</button></div></div>
+    <div id="cdCh"><div class="msg">Loading chart…</div></div>
+    <div class="cdLeg"><span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${lv.map(([n,,c])=>`<span><i style="background:${c};height:1px;border-top:1px dashed ${c}"></i>${esc(n)}</span>`).join('')}</div>
+    <div class="cdG">
+      <div><h3>Trend & strength</h3><dl>${row('RS rating',r.rs==null?'–':nf(r.rs))}${row('1 / 3 / 6 / 12 months',[r.r20,r.r60,r.r125,r.r250].map(v=>v==null?'–':sg(v,0)+'%').join(' · '))}${row('Above 50 / 200-day',(r.above50?'yes':'no')+' / '+(r.above200?'yes':'no'))}${row('Off 52W high',nf(r.offHigh,1)+'%')}${r.ath!=null?row('Off all-time high',nf(r.offAth,1)+'%'+(r.athFull?'':' (7y)')):''}${row('Stage',r.stage!=null?esc(STG[r.stage]||''):'')}${row('Turnover','₹'+nf(r.turnoverCr,1)+' cr/day')}</dl></div>
+      <div><h3>Setups</h3><dl>${row('Scorecard',r.score!=null?`${r.score}/9 · ${esc(r.condition||'')}`:'')}${row('Signals',sig||'none')}${row('Patterns',pats||'none')}${r.elPeak!=null?row('Early leader',`score ${r.elScore??'–'} · old peak ₹${nf(r.elPeak,2)} (${esc(yd(r.elPeakD))}) · ${r.elBO?'broke out '+esc(fd(r.elBO)):nf(-r.elVs,1)+'% below'}`):''}${mp?'':row('Momentum top 30','not in any')}</dl>${mp?`<dl style="margin-top:4px">${mp}</dl>`:''}</div>
+      <div><h3>Industry</h3><dl>${row('Industry',esc(r.industry))}${ind>=0?row('Rank by 3M highs',`#${ind+1} of ${S.industries.length}`):''}${ind>=0?row('Stocks at 3M high',`${S.industries[ind].at3m} of ${S.industries[ind].stocks}`):''}${rq?row('Rotation',`${QN[rq.q]} (1M ${sg(rq.y,1)}, 3M ${sg(rq.x,1)} vs all)`):''}</dl></div>
+    </div>`;
+  $('cdX').onclick=()=>$('card').close();
+  if(ent)$('cdSz').onclick=()=>{$('card').close();$('pEn').value=ent[0];$('pSl').value=ent[1];setDir('long');pctFromSl();sizer();$('pz').scrollIntoView({behavior:'smooth',block:'center'})};
+  if(!$('card').open)$('card').showModal();
+  drawCard(r,lv);
+}
+async function drawCard(r,lv){
+  const box=$('cdCh');
+  try{
+    const [L,h]=await Promise.all([loadLWC(),fetch('hist/'+histName(r.symbol)+'.json',{cache:'no-cache'}).then(x=>{if(!x.ok)throw new Error('no chart data');return x.json()})]);
+    if(!$('card').open||!$('cdCh'))return;
+    box.innerHTML='';if(cdChart){cdChart.remove();cdChart=null}
+    const dark=matchMedia('(prefers-color-scheme: dark)').matches,ink=dark?'#ececed':'#0b0b0c',grid=dark?'#2a2c30':'#e3e4e7';
+    const t0=Date.parse(h.t0+'T00:00:00Z')/1000,T=h.d.map(x=>t0+x*86400);
+    cdChart=L.createChart(box,{autoSize:true,layout:{background:{color:'transparent'},textColor:ink,fontFamily:'Geist, system-ui, sans-serif'},grid:{vertLines:{color:grid},horzLines:{color:grid}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false},crosshair:{mode:0}});
+    const cs=cdChart.addCandlestickSeries({upColor:'#17804a',downColor:'#c4301c',borderVisible:false,wickUpColor:'#17804a',wickDownColor:'#c4301c'});
+    cs.setData(T.map((t,i)=>({time:t,open:h.o[i],high:h.h[i]??h.c[i],low:h.l[i]??h.c[i],close:h.c[i]})));
+    const vs=cdChart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'v',color:dark?'#3a3c41':'#c7c9ce'});
+    cdChart.priceScale('v').applyOptions({scaleMargins:{top:.82,bottom:0}});
+    vs.setData(T.map((t,i)=>({time:t,value:h.v[i]})));
+    [['m50','#2f6fdb'],['m200','#ff4f00']].forEach(([k,c])=>{const ls=cdChart.addLineSeries({color:c,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});ls.setData(T.map((t,i)=>h[k][i]==null?null:{time:t,value:h[k][i]}).filter(Boolean))});
+    lv.forEach(([n,v,c])=>{if(v!=null)cs.createPriceLine({price:v,color:c,lineWidth:1,lineStyle:2,axisLabelVisible:true,title:n})});
+    cdChart.timeScale().setVisibleLogicalRange({from:Math.max(0,T.length-260),to:T.length+3});
+  }catch(e){box.innerHTML=`<div class="msg">Chart not available (${esc(e.message||'error')}). Use TradingView ↗</div>`}
+}
+$('card').addEventListener('close',()=>{if(cdChart){cdChart.remove();cdChart=null}});
+$('card').addEventListener('click',e=>{if(e.target===$('card'))$('card').close()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-look]');if(b){e.preventDefault();lookup(b.dataset.look)}});
+$('lookF').addEventListener('submit',e=>{e.preventDefault();const q=$('lookQ').value.trim().toUpperCase().split(' — ')[0];const r=ST().find(x=>x.symbol===q)||ST().find(x=>String(x.name).toUpperCase().includes(q));if(r){lookup(r.symbol);$('lookQ').value='';$('lookQ').blur()}});
+$('lookQ').addEventListener('change',()=>{if(ST().some(x=>x.symbol===$('lookQ').value.split(' — ')[0]))$('lookF').requestSubmit()});
+document.addEventListener('keydown',e=>{if((e.key==='/'||(e.key==='k'&&(e.ctrlKey||e.metaKey)))&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();$('lookQ').focus()}});
 function months(){
   const by=new Map();days.forEach(d=>{const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)});
   const M=[...by.entries()].slice(-12).map(([k,D])=>({k,avg:D.reduce((a,d)=>a+d.thrust,0)/D.length,up:Math.max(...D.map(d=>d.up25)),dn:Math.max(...D.map(d=>d.dn25)),n:D.length}));
@@ -723,7 +884,7 @@ function table(id,cols,rows,key){
   $(id).innerHTML=`<thead><tr>${cols.map((c,i)=>{const on=st&&st.i===i,num=!c.l||c===cRs?1:0;return `<th${c.l?' class="l"':''} data-sk="${key}" data-si="${i}" data-num="${num}" title="Sort by ${cellText(c.h)}"${on?` aria-sort="${st.d<0?'descending':'ascending'}"`:''}>${c.h}${on?`<span class="arr">${st.d<0?'▼':'▲'}</span>`:''}</th>`}).join('')}</tr></thead><tbody>${show.map(r=>`<tr>${cols.map(c=>`<td${c.l?` class="l${c.c?' '+c.c:''}"`:''}>${c.f(r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" class="l small">No stocks match these settings.</td></tr>`}</tbody>`;
   const b=document.querySelector(`[data-more="${key}"]`);if(b){b.hidden=rows.length<=LIMIT;b.textContent=full[key]?'Show first 50':`Show all ${rows.length}`}
 }
-const cSym={h:'Stock',l:1,f:r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.name)}">${esc(r.symbol)}</a>${r.exch==='BSE'?' <span class="bse" title="Listed on BSE only">BSE</span>':''}`};
+const cSym={h:'Stock',l:1,f:r=>`<a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.name)}">${esc(r.symbol)}</a>${r.exch==='BSE'?' <span class="bse" title="Listed on BSE only">BSE</span>':''}<button type="button" class="si" data-look="${esc(r.symbol)}" title="Chart and details" aria-label="Chart and details for ${esc(r.symbol)}">▤</button>`};
 const cInd={h:'Industry',l:1,c:'ind',f:r=>`<span title="${esc(r.industry)}">${esc(r.industry)}</span>`};
 const cCl={h:'Close',f:r=>nf(r.close,2)};
 const cRs={h:'RS',f:r=>r.rs==null?'–':nf(r.rs)};
@@ -844,6 +1005,7 @@ const csvOf={
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
   ladp:()=>toCsv(lists.ladp,['symbol','name','industry','close','chg','r20','rs','offHigh']),
   indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
+  sig:()=>toCsv(lists.sig,['sgD','symbol','name','industry','sgK','sgE','sgSt','sgR5','sgR20','sgX','sgHit','sgNow']),
   el:()=>toCsv(lists.el,['elRank','elScore','symbol','name','industry','close','elPeak','elPeakD','elBaseY','elDepth','elLow','elLowD','elVs','elBO','rs','r125']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','offAth','ath','nhDays','rs','r20']),
   mpsip:()=>toCsv(lists.mpsip,['symbol','action','qty','price','amount','holdAfter']),
@@ -910,6 +1072,7 @@ $('pz').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)re
   if(b.id==='pReset'){for(const k in PZ)$(k).value=PZ[k];setDir('long');sizer()}});
 sizer();
 
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 async function load(){
   try{
     const [b,s]=await Promise.all(['data/breadth.json','data/stocks.json'].map(u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json()})));
@@ -922,6 +1085,9 @@ async function load(){
   const ro=new ResizeObserver(chart);ro.observe($('ch'));
   ladder();months();strips();industries();log();nextUp();rotation();
   fetch('data/momentum.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(m=>{MP=m;mpDraw()}).catch(()=>{});
+  {const g=store.get('sig',{P:125,K:''});$('sigK').innerHTML+=Object.entries(SIGN).map(([k,n])=>`<option value="${k}">${esc(n)}</option>`).join('');
+   $('sigP').value=g.P;$('sigK').value=g.K;['sigP','sigK'].forEach(i=>$(i).onchange=sigDraw);}
+  fetch('data/signals.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(m=>{SG=m;sigDraw()}).catch(()=>{});
   const opts=S.industries.map(i=>i.industry).sort().map(i=>`<option>${esc(i)}</option>`).join('');
   ['sInd','nInd','rsInd','cInd','elInd'].forEach(id=>$(id).insertAdjacentHTML('beforeend',opts));
   $('sDays').innerHTML=S.meta.lookbacks.map(n=>`<option value="${n}">${n} sessions</option>`).join('');
@@ -934,6 +1100,7 @@ async function load(){
   ['nMode','nInd','near'].forEach(id=>$(id).addEventListener('input',near));
   const rv=store.get('rs',{});if(rv.min)$('rsMin').value=rv.min;
   ['rsMin','rsInd','rsQ'].forEach(id=>$(id).addEventListener('input',rsl));
+  $('lookL').innerHTML=ST().map(r=>`<option value="${esc(r.symbol)} — ${esc(r.name)}">`).join('');
   momo();near();rsl();
   const ev=store.get('el',{});if(ev.f)$('elF').value=ev.f;
   ['elF','elInd'].forEach(id=>$(id).addEventListener('input',early));early();
