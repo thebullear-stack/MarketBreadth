@@ -99,6 +99,13 @@ button.row[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transp
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
+.rotW{max-width:760px;margin:0 auto 14px}#rotC{width:100%;height:auto;display:block;overflow:visible}
+#rotC text{font-size:11px;fill:var(--mute)}#rotC .ql{font-size:12px;font-weight:600;fill:var(--ink)}#rotC .ax{stroke:var(--mute);stroke-width:1}
+#rotC circle{cursor:pointer;stroke:var(--panel);stroke-width:1.5}#rotC circle:hover,#rotC circle.on{stroke:var(--ink);stroke-width:2}
+.rotG{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}.rotG h3{font-size:14px;margin:0 0 6px}.rotG ol{margin:0;padding:0;list-style:none;font-size:13px}
+.rotG li button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;width:100%;padding:3px 4px;border-radius:4px;box-sizing:border-box}.rotG li button:hover,.rotG li button[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.rotG .v{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+@media(max-width:900px){.rotG{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #nextT tr.base td{color:var(--mute)}#nextT td{white-space:normal}
 th[data-sk]{cursor:pointer;user-select:none}th[data-sk]:hover{color:var(--ink)}th[aria-sort]{color:var(--ink)}th .arr{font-size:10px;margin-left:3px}
 th:first-child,td:first-child,.l{text-align:left}
@@ -216,6 +223,13 @@ footer p{max-width:85ch}
     <div class="scroll"><table id="indT"></table></div>
     <div class="acts"><button data-more="indp">Show all</button><button data-csv="indp">Download CSV</button><button data-copy="indp">Copy for TradingView</button><button data-tv="indp">TradingView file</button><button type="button" id="indPX">Close</button></div>
   </div>
+</div></section>
+
+<section class="band tight"><div class="wrap panel">
+  <h2 id="hRot">Sector rotation</h2>
+  <p class="sub">Industries with 5+ stocks placed by their median stock's <b>3-month</b> return (across) and <b>1-month</b> return (up), both measured against the median of all listed stocks. Leaders are ahead on both; gaining momentum = behind over 3 months but ahead over the last month; losing momentum = the reverse. ✓ = the 3-month return also beats cash (6.5% a year). Numbers in the lists: 1-month / 3-month return, in points above or below all stocks. Hover a dot for details; click an industry to list its stocks.</p>
+  <div class="rotW"><svg id="rotC" role="img" aria-label="Sector rotation map"></svg></div>
+  <div class="rotG" id="rotL"></div>
 </div></section>
 
 <section class="band tight"><div class="wrap panel">
@@ -437,6 +451,31 @@ function nextUp(){
   $('nextS').textContent=`Every past session in the last ${nf(D.length)} whose share of stocks above the 50-day average was within ${band} points of today's ${nf(now,1)}% (${zone.length} sessions), and what followed. "Range" covers the middle 80% of outcomes. Compare each line with "all sessions" to see whether this zone is really different from an average day.`;
   $('nextN').textContent='History, not a forecast. Neighbouring sessions overlap, so the samples are not independent, and the breadth history uses today\'s liquid stocks (survivorship bias makes past breadth read a few points stronger).';
 }
+// Sector rotation: industry medians of 1-month (r20) and 3-month (r60) returns relative to all listed
+// stocks, in four quadrants. Cash hurdle 6.5% a year = about 1.6% over 3 months.
+const ROTQ=[['lead','Leaders','var(--up)'],['gain','Gaining momentum','#2f6fdb'],['lose','Losing momentum','var(--acc)'],['lag','Laggards','var(--dn)']];
+function rotation(){
+  const med=a=>{const x=a.filter(v=>v!=null).sort((p,q)=>p-q),m=x.length>>1;return x.length?(x.length%2?x[m]:(x[m-1]+x[m])/2):null};
+  const all1=med(S.stocks.map(s=>s.r20)),all3=med(S.stocks.map(s=>s.r60)),by={};
+  S.stocks.forEach(s=>{(by[s.industry]=by[s.industry]||[]).push(s)});
+  const I=Object.entries(by).filter(([k,v])=>v.length>=5&&k!=='Other').map(([k,v])=>{const m1=med(v.map(s=>s.r20)),m3=med(v.map(s=>s.r60));
+    const x=m3-all3,y=m1-all1;return {k,n:v.length,m1,m3,x,y,cash:m3>1.6,q:x>=0?(y>=0?'lead':'lose'):(y>=0?'gain':'lag')}}).filter(g=>g.m1!=null&&g.m3!=null);
+  const W=760,H=430,P=40,mx=Math.max(4,...I.map(g=>Math.abs(g.x)))*1.08,my=Math.max(3,...I.map(g=>Math.abs(g.y)))*1.08;
+  const X=v=>W/2+v/mx*(W/2-P),Y=v=>H/2-v/my*(H/2-P),col=Object.fromEntries(ROTQ.map(q=>[q[0],q[2]]));
+  const lab=[...I].sort((a,b)=>Math.hypot(b.x/mx,b.y/my)-Math.hypot(a.x/mx,a.y/my)).slice(0,10).map(g=>g.k);
+  $('rotC').setAttribute('viewBox',`0 0 ${W} ${H}`);
+  $('rotC').innerHTML=`<line class="ax" x1="${P}" x2="${W-P}" y1="${H/2}" y2="${H/2}"/><line class="ax" x1="${W/2}" x2="${W/2}" y1="${P/2}" y2="${H-P/2}"/>
+    <text class="ql" x="${W-P}" y="${P/2+4}" text-anchor="end">Leaders</text><text class="ql" x="${P}" y="${P/2+4}">Gaining momentum</text>
+    <text class="ql" x="${W-P}" y="${H-P/2}" text-anchor="end">Losing momentum</text><text class="ql" x="${P}" y="${H-P/2}">Laggards</text>
+    <text x="${W-P}" y="${H/2-6}" text-anchor="end">3-month vs all stocks →</text><text x="${W/2+6}" y="${P/2+4}">↑ 1-month vs all stocks</text>
+    ${I.map(g=>`<circle data-ri="${esc(g.k)}" cx="${X(g.x).toFixed(1)}" cy="${Y(g.y).toFixed(1)}" r="${(4+Math.sqrt(g.n)).toFixed(1)}" fill="${col[g.q]}" fill-opacity=".8"><title>${esc(g.k)} (${g.n} stocks): 1-month ${sg(g.m1,1)}% (${sg(g.y,1)} vs all), 3-month ${sg(g.m3,1)}% (${sg(g.x,1)} vs all)${g.cash?', beats cash':''}</title></circle>`).join('')}
+    ${I.filter(g=>lab.includes(g.k)).map(g=>`<text x="${(X(g.x)+(g.x>=0?-9:9)).toFixed(1)}" y="${(Y(g.y)-9).toFixed(1)}" text-anchor="${g.x>=0?'end':'start'}">${esc(g.k)}</text>`).join('')}`;
+  $('rotL').innerHTML=ROTQ.map(([q,t])=>{const L=I.filter(g=>g.q===q).sort((a,b)=>(b.x+b.y)-(a.x+a.y));
+    return `<div><h3><span style="color:${col[q]}">●</span> ${t} (${L.length})</h3><ol>${L.map(g=>`<li><button type="button" data-ri="${esc(g.k)}" aria-pressed="${g.k===indPick}" title="1-month ${sg(g.m1,1)}%, 3-month ${sg(g.m3,1)}%"><span>${esc(g.k)}${g.cash?' ✓':''}</span><span class="v">${sg(g.y,1)} / ${sg(g.x,1)}</span></button></li>`).join('')||'<li class="small">None</li>'}</ol></div>`}).join('');
+  const L=I.filter(g=>g.q==='lead').sort((a,b)=>(b.x+b.y)-(a.x+a.y));
+  $('hRot').textContent=`Sector rotation: ${I.filter(g=>g.q==='lead').length} leading, ${I.filter(g=>g.q==='gain').length} gaining momentum${L[0]?` · strongest: ${L[0].k}`:''}`;
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-ri]');if(!t)return;indPick=t.dataset.ri;full.indp=false;industries();rotation();$('indP').scrollIntoView({behavior:'smooth',block:'start'})});
 function months(){
   const by=new Map();days.forEach(d=>{const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)});
   const M=[...by.entries()].slice(-12).map(([k,D])=>({k,avg:D.reduce((a,d)=>a+d.thrust,0)/D.length,up:Math.max(...D.map(d=>d.up25)),dn:Math.max(...D.map(d=>d.dn25)),n:D.length}));
@@ -713,7 +752,7 @@ async function load(){
   ticker();figures();
   $('leg').innerHTML=`<span><i class="sw" style="background:var(--ink)"></i>Equal-weight index (period start = 100)</span><span><i class="sw" style="background:var(--acc)"></i>% above 50-day average</span>`+Object.entries(READS).map(([k,c])=>`<span><i class="sw" style="background:${c}"></i>${k}</span>`).join('');
   const ro=new ResizeObserver(chart);ro.observe($('ch'));
-  ladder();months();strips();industries();log();nextUp();
+  ladder();months();strips();industries();log();nextUp();rotation();
   const opts=S.industries.map(i=>i.industry).sort().map(i=>`<option>${esc(i)}</option>`).join('');
   ['sInd','nInd','rsInd','cInd'].forEach(id=>$(id).insertAdjacentHTML('beforeend',opts));
   $('sDays').innerHTML=S.meta.lookbacks.map(n=>`<option value="${n}">${n} sessions</option>`).join('');

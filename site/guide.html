@@ -76,7 +76,7 @@ footer{font-size:14px;color:var(--mute)}
 </div></header>
 
 <nav class="toc" aria-label="Sections"><div class="scroll">
-  <a href="#when">When it updates</a><a href="#cheat">Cheat sheet</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#next">What happened next</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#scanner">Setup scanner</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
+  <a href="#when">When it updates</a><a href="#cheat">Cheat sheet</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#next">What happened next</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#rotation">Sector rotation</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#scanner">Setup scanner</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
 </div></nav>
 
 <main class="band"><div class="wrap">
@@ -194,6 +194,25 @@ footer{font-size:14px;color:var(--mute)}
   <p><b>Click an industry</b> to list all its stocks underneath: close, day and 20-day change, RS rating, distance from the 52-week high, and dots for "at a 3-month high" and "above the 50-day average". In the 3M highs view the stocks at a high come first; in Today and All the list is sorted by the day's move. The list has its own CSV and TradingView buttons. Click the industry again (or <b>Close</b>) to hide it.</p>
   <p><b>Download industries CSV</b> saves the table. <b>Copy 3-month highs for TradingView</b> and <b>TradingView file</b> give every stock at a 3-month high, grouped by industry, ready to import (see <a href="#tradingview">TradingView</a>).</p>
   <p class="tip">Leadership shows up here first. When the same two or three industries stay at the top for several days, look for the strongest stocks inside them in the scanner below.</p>
+</section>
+
+<section class="entry" id="rotation">
+  <h2>Sector rotation</h2>
+  <p>A map of where money is moving between industries. Every industry with 5 or more stocks is a dot. Its position comes from the <b>median</b> stock in that industry (so one big mover can't drag it), compared with the median of all listed stocks:</p>
+  <ul>
+    <li><b>Across</b>: 3-month return. Right of the centre line = ahead of the market over 3 months.</li>
+    <li><b>Up</b>: 1-month return. Above the centre line = ahead of the market over the last month.</li>
+  </ul>
+  <p>That gives four groups:</p>
+  <ul>
+    <li><b>Leaders</b> (top right): ahead on both. Today's strong groups.</li>
+    <li><b>Gaining momentum</b> (top left): behind over 3 months but ahead lately. Possible new leaders; watch them.</li>
+    <li><b>Losing momentum</b> (bottom right): strong over 3 months but slipping lately. Leadership may be fading.</li>
+    <li><b>Laggards</b> (bottom left): behind on both.</li>
+  </ul>
+  <p>Bigger dots = more stocks. The ten dots furthest from the centre are named; hover any dot for its figures. Under the map each group is listed with its 1-month / 3-month numbers in points above or below all stocks. <b>✓</b> means the industry's 3-month return also beats cash (about 1.6% over 3 months, i.e. 6.5% a year): being "better than the market" in a falling market can still lose money.</p>
+  <p><b>Click an industry</b> (dot or name) to open its stock list in the Industries section above.</p>
+  <p class="tip">Industries usually move round the map clockwise: gaining momentum → leaders → losing momentum → laggards. A group moving from gaining momentum into leaders, with a ✓, is where new leading stocks tend to come from.</p>
 </section>
 
 <section class="entry" id="momentum">
