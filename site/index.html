@@ -242,10 +242,10 @@ footer p{max-width:85ch}
     <h2>52-week highs</h2>
     <p class="sub">Highs use the intraday price.</p>
     <div class="ctrl">
-      <label>Show<select id="nMode"><option value="at52">New 52-week highs today</option><option value="at6m">New 6-month highs today</option><option value="at1m">New 1-month highs today</option><option value="within" selected>Within a % of the 52-week high</option></select></label>
+      <label>Show<select id="nMode"><option value="atAth">New all-time highs today</option><option value="athRecent">New all-time high in the last 5 sessions</option><option value="athWithin">Within a % of the all-time high</option><option value="at52">New 52-week highs today</option><option value="at6m">New 6-month highs today</option><option value="at1m">New 1-month highs today</option><option value="within" selected>Within a % of the 52-week high</option></select></label>
       <label>Industry<select id="nInd"><option value="">All industries</option></select></label>
     </div>
-    <div id="nearBox"><label><span>Within <b id="nearV" style="color:var(--ink)">5%</b> of the 52-week high</span><input id="near" type="range" min="0.5" max="30" step="0.5" value="5"></label></div>
+    <div id="nearBox"><label><span>Within <b id="nearV" style="color:var(--ink)">5%</b> of the <span id="nearW">52-week</span> high</span><input id="near" type="range" min="0.5" max="30" step="0.5" value="5"></label></div>
     <div class="scroll"><table id="nearT"></table></div>
     <div class="acts"><span class="small" id="nearN"></span><button data-more="near">Show all</button><button data-csv="near">Download CSV</button><button data-copy="near">Copy for TradingView</button><button data-tv="near">TradingView file</button></div>
   </div>
@@ -548,9 +548,13 @@ function momo(){
 }
 function near(){
   const mode=$('nMode').value,ind=$('nInd').value,v=+$('near').value;
-  $('nearBox').hidden=mode!=='within';$('nearV').textContent=v+'%';store.set('near',{mode,v});
-  const rows=ST().filter(s=>(!ind||s.industry===ind)&&(mode==='within'?s.offHigh!=null&&s.offHigh<=v:s[mode])).sort((a,b)=>a.offHigh-b.offHigh||b.rs-a.rs);
-  table('nearT',[cSym,cInd,cCl,cOff,cRs,{h:'20-day',f:r=>pc(r.r20)}],rows,'near');
+  const ath=mode.startsWith('ath')||mode==='atAth';
+  $('nearBox').hidden=mode!=='within'&&mode!=='athWithin';$('nearV').textContent=v+'%';$('nearW').textContent=mode==='athWithin'?'all-time':'52-week';store.set('near',{mode,v});
+  const ok=s=>mode==='within'?s.offHigh!=null&&s.offHigh<=v:mode==='athWithin'?s.offAth!=null&&s.offAth<=v:s[mode];
+  const rows=ST().filter(s=>(!ind||s.industry===ind)&&ok(s)).sort(ath?(a,b)=>(a.offAth??99)-(b.offAth??99)||(b.nhDays??0)-(a.nhDays??0):(a,b)=>a.offHigh-b.offHigh||b.rs-a.rs);
+  const cAth={h:'Off ATH',f:r=>r.offAth==null?'–':`${nf(r.offAth,1)}%${r.athFull===false?'<span class="small" title="Full price history not loaded yet: highest price in 7 years"> 7y</span>':''}`};
+  const cNhd={h:'52W-high days (1y)',f:r=>r.nhDays==null?'–':nf(r.nhDays)};
+  table('nearT',[cSym,cInd,cCl,cOff,cAth,cNhd,cRs,{h:'20-day',f:r=>pc(r.r20)}],rows,'near');
   $('nearN').textContent=`${rows.length} stock${rows.length===1?'':'s'}`;
 }
 function rsl(){
@@ -640,7 +644,7 @@ const csvOf={
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
   ladp:()=>toCsv(lists.ladp,['symbol','name','industry','close','chg','r20','rs','offHigh']),
   indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
-  near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','rs','r20']),
+  near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','offAth','ath','nhDays','rs','r20']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
   log:()=>toCsv(days.slice(-period),['date','read','pct50','pct200','nh1m','nl1m','nh3m','nl3m','nh6m','nl6m','nh52','nl52','up4','dn4','up25','dn25','up50','dn50','thrust','adv','dec','stocks']),
   ind:()=>toCsv(S.industries,['industry','stocks','at3m','pct3m','at1m','pct1m','at6m','pct6m','pct50','medR20','medRs'])};

@@ -537,6 +537,68 @@ def bench_return(dates: pd.DatetimeIndex, bars: int = 21, name: str = "Nifty Mid
     return None
 
 
+# --------------------------------------------------------------------------- all-time highs
+# Daily prices go back 7 years, so true all-time highs come from each stock's full Yahoo history,
+# downloaded once (split-adjusted, not dividend-adjusted: the price people see on a chart) and kept
+# in site/data/ath.json. Each entry is refreshed after ATH_REFRESH_DAYS, at most ATH_MAX_PER_RUN a
+# run, so the first full fill is spread over two builds and later refreshes trickle in.
+ATH_FILE = OUT / "ath.json"
+ATH_REFRESH_DAYS = 120
+ATH_MAX_PER_RUN = 700
+
+
+def ath_fields(p: dict[str, pd.DataFrame], yahoo: dict[str, str]) -> pd.DataFrame:
+    h, c = p["high"], p["close"].ffill()
+    try:
+        store = json.loads(ATH_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        store = {}
+    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+    hi7 = h.max()
+
+    def stale(sym):
+        e = store.get(sym)
+        if not e:
+            return True
+        if pd.notna(hi7.get(sym)) and e["a"] > 3 * hi7[sym]:      # split since the last download
+            return True
+        return (today - datetime.strptime(e["f"], "%Y-%m-%d").date()).days > ATH_REFRESH_DAYS
+
+    need = sorted((s for s in h.columns if yahoo.get(s) and stale(s)),
+                  key=lambda s: store.get(s, {}).get("f", ""))[:ATH_MAX_PER_RUN]
+    rev = {yahoo[s]: s for s in need}
+    got = 0
+    for i in range(0, len(need), 100):
+        chunk = [yahoo[s] for s in need[i:i + 100]]
+        try:
+            df = yf.download(chunk, period="max", interval="1d", auto_adjust=False,
+                             progress=False, threads=True, group_by="column")
+            hh = df["High"]
+            if isinstance(hh, pd.Series):
+                hh = hh.to_frame(chunk[0])
+            for t, v in hh.max().items():
+                if t in rev and pd.notna(v) and v > 0:
+                    store[rev[t]] = {"a": round(float(v), 2), "f": today.isoformat()}
+                    got += 1
+        except Exception as e:
+            print(f"  ATH batch {i // 100}: {e}")
+        time.sleep(2)
+    if need:
+        print(f"  all-time highs: refreshed {got}/{len(need)} from full history; {len(store)} on file")
+    ATH_FILE.write_text(json.dumps(store, separators=(",", ":")))
+    stored = pd.Series({s: store[s]["a"] for s in h.columns if s in store}, dtype=float)
+    ath = pd.concat([stored.reindex(h.columns), hi7], axis=1).max(axis=1)   # new highs since the download
+    roll = h.rolling(252, min_periods=20).max()
+    out = pd.DataFrame(index=h.columns)
+    out["ath"] = ath.round(2)
+    out["athFull"] = h.columns.isin(stored.index)                           # False: 7-year high only
+    out["offAth"] = (100 * (1 - c.iloc[-1] / ath)).round(2)
+    out["atAth"] = (h.iloc[-1] >= ath * 0.9995) & h.iloc[-1].notna()
+    out["athRecent"] = h.iloc[-5:].max() >= ath * 0.9995
+    out["nhDays"] = ((h >= roll) & roll.notna()).iloc[-252:].sum().astype(int)
+    return out
+
+
 def nifty_history(tries: int = 4) -> pd.Series:
     """Nifty 50 closes for the RS line. If Yahoo keeps failing, an empty series: the RS line
     signals are then blank for the day, but everything else is still published."""
@@ -830,6 +892,9 @@ def main() -> None:
     breadth = build_breadth({k: v[breadth_syms] for k, v in p.items()})
     stocks = build_stocks({k: v[list_syms] for k, v in p.items()}, uni, set(breadth_syms))
     inds = build_industries(stocks)
+    print("All-time highs...")
+    stocks = stocks.merge(ath_fields({k: v[list_syms] for k, v in p.items()}, yahoo),
+                          left_on="symbol", right_index=True, how="left")
 
     print("Momentum Compass...")
     bench21 = bench_return(p["close"].index)
