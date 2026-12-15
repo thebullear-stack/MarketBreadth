@@ -42,6 +42,36 @@ def names(rows, label=lambda r: r["symbol"]) -> str:
     return (shown + more) if rows else "none"
 
 
+def last_weekday(d: datetime) -> datetime:
+    nxt = (d.replace(day=28) + timedelta(days=4)).replace(day=1)      # first day of next month
+    last = nxt - timedelta(days=1)
+    while last.weekday() >= 5:
+        last -= timedelta(days=1)
+    return last
+
+
+def momentum_lines(as_of: str, prev: str | None) -> list[str]:
+    """Month-end reminder for the dashboard's Momentum portfolio (Nifty 200 top 30, 6-month).
+    On the month's last weekday: today's buys/sells. If that day was a holiday, the next message
+    repeats the trade made at the actual last session."""
+    try:
+        m = json.loads((DATA / "momentum.json").read_text(encoding="utf-8"))
+        r = m["rules"]["r6"]
+    except Exception:
+        return []
+    d = datetime.strptime(as_of, "%Y-%m-%d")
+    if d.date() == last_weekday(d).date():
+        head, buy, sell = "rebalance at the close today", r["in"], r["out"]
+    elif prev and m.get("rebal") == prev and prev != str(last_weekday(datetime.strptime(prev, "%Y-%m-%d")).date()):
+        when = datetime.strptime(prev, "%Y-%m-%d").strftime("%d %b")
+        head, buy, sell = f"month-end rebalance was at the close of {when}", r.get("rebIn", []), r.get("rebOut", [])
+    else:
+        return []
+    full = lambda L: ", ".join(e(x) for x in L) or "none"
+    return ["", f"<b>Momentum portfolio</b> (Nifty 200 top {m.get('n', 30)}, 6-month): {e(head)}",
+            f"Buy ({len(buy)}): {full(buy)}", f"Sell ({len(sell)}): {full(sell)}"]
+
+
 def build_message() -> tuple[str, str]:
     B = json.loads((DATA / "breadth.json").read_text(encoding="utf-8"))
     S = json.loads((DATA / "stocks.json").read_text(encoding="utf-8"))
@@ -92,6 +122,7 @@ def build_message() -> tuple[str, str]:
                   f"In buy zone ({len(zone)}): {names(zone)}",
                   f"Cup with handle within 5% ({len(cwh)}): {names(cwh)}",
                   f"RS new high before price ({len(rsnh)}): {names(rsnh)}"]
+    lines += momentum_lines(L["date"], days[-2]["date"] if len(days) > 1 else None)
     lines += ["", f'<a href="{SITE}">Open the dashboard</a>',
               "<i>Market information, not investment advice.</i>"]
     return "\n".join(lines), L["date"]

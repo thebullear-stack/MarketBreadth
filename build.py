@@ -904,6 +904,9 @@ def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
                      for i, (k, v) in enumerate(hold.items())],
             "today": [{"s": k, "rk": i + 1, "sc": r2(v)} for i, (k, v) in enumerate(top_now.items())],
             "in": [k for k in top_now.index if k not in hold.index],
+            # the trade made at the last month end (vs the month before), for the Telegram reminder
+            "rebIn": [] if len(ends) < 2 else [k for k in hold.index if k not in set(score(ends[-2], rule).nlargest(MOMO_N).index)],
+            "rebOut": [] if len(ends) < 2 else [k for k in score(ends[-2], rule).nlargest(MOMO_N).index if k not in hold.index],
             "out": [k for k in hold.index if k not in top_now.index],
             "since": r2(since.mean()), "benchSince": r2(ret(ends[-1], last, syms).mean()),
             "track": track,
