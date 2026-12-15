@@ -76,7 +76,7 @@ footer{font-size:14px;color:var(--mute)}
 </div></header>
 
 <nav class="toc" aria-label="Sections"><div class="scroll">
-  <a href="#when">When it updates</a><a href="#cheat">Cheat sheet</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#next">What happened next</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#rotation">Sector rotation</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#momo30">Momentum portfolio</a><a href="#scanner">Setup scanner</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
+  <a href="#when">When it updates</a><a href="#cheat">Cheat sheet</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#next">What happened next</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#rotation">Sector rotation</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#momo30">Momentum portfolio</a><a href="#early">Early leaders</a><a href="#scanner">Setup scanner</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
 </div></nav>
 
 <main class="band"><div class="wrap">
@@ -243,6 +243,22 @@ footer{font-size:14px;color:var(--mute)}
   <p>Relative strength from <b>1 to 99</b>: how a stock's past year compares with every other stock in the list. It weights the latest three months double (40% of the score, then 20% each for the three quarters before), so a stock that is strong now ranks above one that was strong a year ago. An RS of 90 means the stock beat 90% of the list.</p>
   <p>Set <b>RS at least</b> (80 is a common cut-off for leaders), pick an industry, or type a symbol or company name in <b>Find</b>. Stocks listed for less than a year have no rating.</p>
   <p class="tip">Ratings here are calculated independently and will differ by a few points from MarketSmith or other services.</p>
+</section>
+
+<section class="entry" id="early">
+  <h2>Early leaders</h2>
+  <p>Finds stocks at the <b>start</b> of a possible big move, the stage the momentum portfolio only buys months later. All of these must hold:</p>
+  <ul>
+    <li><b>Long base:</b> the old peak (highest close up to 1.5 years ago) is at least 1.5 years back, and the stock never closed above it since, except in the last 3 months.</li>
+    <li><b>Real correction:</b> it fell at least 30% from that peak during the base.</li>
+    <li><b>Back near the top:</b> now within 15% below the old peak, or at most 25% above it after a breakout in the last 3 months.</li>
+    <li><b>Stage 2:</b> above a rising 200-day average.</li>
+    <li><b>Leadership:</b> RS line (stock ÷ Nifty) made a 1-year high in the last 20 sessions.</li>
+  </ul>
+  <p>Columns: the old peak and when, base length, how far it fell, where it is now against the old peak, and Status: <b>Broke out</b> (date of the first close above the old peak) or how far below it still is. Breakouts are listed first. <b>Show</b> narrows to breakouts or to stocks still below the peak.</p>
+  <p><b>Example:</b> Laurus Labs peaked at ₹698 in Aug 2021, fell 59% to ₹287 by Mar 2023, and was flagged in Jan 2025 (about ₹600) and again on its breakout in Jun–Jul 2025 (about ₹700). It reached about ₹2,800 by Dec 2026.</p>
+  <p><b>What it does not check: earnings.</b> The big winners usually also show two or three quarters of sharply accelerating EPS and sales. Check that on TradingView or Screener.in for the names here; it is the best filter for this list.</p>
+  <p class="tip">In a 2022–26 test (checked monthly) flagged stocks gained a median 13% over the next 6 months against 6.6% for all stocks, rose 69% of the time against 60%, and fell more than 20% less often (9% vs 12%). That is an edge, not a guarantee: treat it as a shortlist, start with a small position and a stop (8–10%), and add only when the breakout and the earnings confirm. The position sizer helps with the size.</p>
 </section>
 
 <section class="entry" id="momo30">

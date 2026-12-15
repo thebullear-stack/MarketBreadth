@@ -943,6 +943,57 @@ def _momo_universe(p: dict[str, pd.DataFrame], mem: list[str]) -> dict | None:
     return out
 
 
+# Early leaders: a stock coming out of a long base towards (or just through) its old peak, in Stage 2,
+# with its RS line at a 1-year high. Catches the start of moves like Laurus Labs 2024-25, before the
+# 6-month momentum ranking does. Earnings are not checked (no free source): verify by hand.
+EL_MIN_BASE = 378       # sessions since the old peak (~1.5 years)
+EL_MIN_DEPTH = 30       # % the stock fell from the old peak during the base
+EL_NEAR = 15            # within this % below the old peak ...
+EL_MAX_ABOVE = 25       # ... or at most this % above it (later = no longer early)
+EL_BO_WINDOW = 60       # a breakout above the old peak counts as fresh for ~3 months
+
+
+def early_leaders(p: dict[str, pd.DataFrame], nifty: pd.Series, at: int | None = None) -> pd.DataFrame:
+    c = p["close"]
+    t = len(c) - 1 if at is None else at
+    C = c.iloc[:t + 1]
+    ma = C.rolling(200, min_periods=200).mean()
+    nf = nifty.reindex(C.index).ffill().to_numpy() if len(nifty) else None
+    dates = C.index
+    rows = {}
+    for s in C.columns:
+        x = C[s].to_numpy(dtype=float)
+        if np.isnan(x[t]) or np.count_nonzero(~np.isnan(x)) < EL_MIN_BASE + 60:
+            continue
+        old = x[:t + 1 - EL_MIN_BASE]
+        if np.all(np.isnan(old)):
+            continue
+        k = int(np.nanargmax(old))
+        peak = old[k]
+        before_bo = x[k + 1:t + 1 - EL_BO_WINDOW]
+        if len(before_bo) == 0 or np.nanmax(before_bo) > peak:      # already broke out earlier
+            continue
+        low_i = k + int(np.nanargmin(x[k:t + 1]))
+        depth = (x[low_i] / peak - 1) * 100
+        vs = (x[t] / peak - 1) * 100
+        if depth > -EL_MIN_DEPTH or vs < -EL_NEAR or vs > EL_MAX_ABOVE:
+            continue
+        m = ma[s].to_numpy()
+        if not (x[t] > m[t] and m[t] > m[t - 20]):                   # Stage 2: above a rising 200-day
+            continue
+        if nf is not None:
+            r = x / nf
+            if not np.nanmax(r[t - 19:t + 1]) >= np.nanmax(r[max(0, t - 250):t + 1]) * 0.999:
+                continue                                            # RS line at a 1-year high (last 20 sessions)
+        above = np.where(x[t + 1 - EL_BO_WINDOW:t + 1] > peak)[0]
+        bo = dates[t + 1 - EL_BO_WINDOW + above[0]] if len(above) else None
+        rows[s] = {"elPeak": round(float(peak), 2), "elPeakD": str(dates[k].date()),
+                   "elLow": round(float(x[low_i]), 2), "elLowD": str(dates[low_i].date()),
+                   "elDepth": round(float(depth), 1), "elBaseY": round((t - k) / 252, 1),
+                   "elVs": round(float(vs), 1), "elBO": str(bo.date()) if bo is not None else None}
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     print("Universe...")
@@ -998,6 +1049,11 @@ def main() -> None:
     # Nifty close per session, for the dashboard's "what happened next" breadth-zone history.
     breadth["nifty"] = nifty.reindex(breadth.index).ffill(limit=3).round(2) if len(nifty) else np.nan
     stocks = stocks.merge(comp.reset_index(), on="symbol", how="left")
+    print("Early leaders...")
+    el = early_leaders({k: v[list_syms] for k, v in p.items()}, nifty)
+    if len(el):
+        stocks = stocks.merge(el, left_on="symbol", right_index=True, how="left")
+    print(f"  {len(el)} early leaders, {int(el['elBO'].notna().sum()) if len(el) else 0} broke out")
     print("Chart patterns...")
     pat = patterns.scan({k: v[list_syms] for k, v in p.items()})
     stocks = stocks.merge(pat.reset_index(), on="symbol", how="left")
@@ -1017,7 +1073,7 @@ def main() -> None:
           "setups": int(comp["setup"].sum()), "breakouts": int(comp["breakout"].sum()),
           "pauses": int(comp["pause"].sum()), "rsNH": int(comp["rsNH"].sum()),
           "wTight": int(comp["wTight"].sum()), "rsNL": int(comp["rsNL"].sum()),
-          "pocket": int(pat["pocket"].sum()), "patterns": pc, "patternsNear": near,
+          "early": int(len(el)), "pocket": int(pat["pocket"].sum()), "patterns": pc, "patternsNear": near,
           "patternBO": pbo, "patternZone": pz, "patternNames": patterns.NAMES,
           "strongCount": int((comp["score"] >= compass.STRONG).sum()),
           "favCount": int(((comp["score"] >= compass.FAVOURABLE) & (comp["score"] < compass.STRONG)).sum())}
