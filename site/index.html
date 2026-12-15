@@ -100,6 +100,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
 .mpFlt{border-left:4px solid var(--rule);padding:8px 12px;margin:0 0 14px;background:color-mix(in srgb,var(--ink) 4%,transparent);border-radius:0 8px 8px 0;font-size:15px}.mpFlt.ok{border-left-color:var(--up)}.mpFlt.no{border-left-color:var(--dn)}
+#mpSip input.mpQ{width:90px;min-height:36px;padding:4px 8px;text-align:right}#mpSip .acts{margin-top:10px}
 .mpChg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}.mpChg>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}.mpChg h3{font-size:13px;margin:0 0 6px;font-weight:600}
 .mpChg .chip{min-height:32px;margin:2px 6px 2px 0;padding:2px 10px;border-radius:16px;font-size:13px;font-weight:600}.mpChg .chip[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:var(--acc);color:var(--ink)}
 #mpT tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#mpT tr.selrow td:first-child{box-shadow:inset 3px 0 var(--acc)}@media(max-width:600px){.mpChg{grid-template-columns:1fr}}
@@ -286,14 +287,16 @@ footer p{max-width:85ch}
   <div class="ctrl">
     <div class="tabs" id="mpUni" role="group" aria-label="Universe"><button type="button" data-mu="n200">Nifty 200</button><button type="button" data-mu="mid150">Midcap 150</button><button type="button" data-mu="small250">Smallcap 250</button><button type="button" data-mu="n500">Nifty 500</button></div>
     <div class="tabs" id="mpRule" role="group" aria-label="Rank by"><button type="button" data-mr="r6">6-month</button><button type="button" data-mr="r12">12-1 month</button></div>
-    <div class="tabs" id="mpView" role="group" aria-label="Show"><button type="button" data-mv="hold">Current portfolio</button><button type="button" data-mv="today">If rebalanced today</button></div>
-    <label>Capital ₹<input id="mpCap" type="number" min="0" step="10000" inputmode="numeric" placeholder="e.g. 1000000"></label>
+    <div class="tabs" id="mpView" role="group" aria-label="Show"><button type="button" data-mv="hold">Current portfolio</button><button type="button" data-mv="today">If rebalanced today</button><button type="button" data-mv="sip">My SIP plan</button></div>
+    <label id="mpAddL" hidden>New money this month ₹<input id="mpAdd" type="number" min="0" step="1000" inputmode="numeric" placeholder="e.g. 10000"></label>
+    <label id="mpCapL">Capital ₹<input id="mpCap" type="number" min="0" step="10000" inputmode="numeric" placeholder="e.g. 1000000"></label>
   </div>
   <p class="readout" id="mpSum"></p>
   <div class="mpFlt" id="mpFlt"></div>
   <div class="mpChg" id="mpChg"></div>
-  <div class="scroll"><table id="mpT"></table></div>
-  <div class="acts"><span class="small" id="mpN"></span><button data-more="mp">Show all</button><button data-csv="mp">Download CSV</button><button data-copy="mp">Copy for TradingView</button><button data-tv="mp">TradingView file</button></div>
+  <div id="mpSip" hidden></div>
+  <div class="scroll" id="mpTW"><table id="mpT"></table></div>
+  <div class="acts" id="mpActs"><span class="small" id="mpN"></span><button data-more="mp">Show all</button><button data-csv="mp">Download CSV</button><button data-copy="mp">Copy for TradingView</button><button data-tv="mp">TradingView file</button></div>
   <h3 style="margin:22px 0 6px" id="hMpTr">Track record</h3>
   <div class="scroll"><table id="mpTr"></table></div>
   <p class="small">Each row: the 30 stocks picked at the close of "From", held to "To", equal weight, against the average stock of the same index. Uses <b>today's</b> index members for past months, so stocks that dropped out of the index are missing and the record looks better than reality; no costs or tax (monthly rebalancing turns over about 4× a year, and gains held under a year are taxed as short-term). A check on the rule, not a promise.</p>
@@ -540,6 +543,9 @@ function mpDraw(){
   if(hold)cols.push({h:'Since rebalance',f:r=>pc(r.since)},{h:'Rank today',f:r=>r.rkNow==null?'–':r.rkNow>N?`<span class="dn" title="Outside the top ${N} today: would be sold if rebalanced now">${r.rkNow}</span>`:r.rkNow});
   else cols.push({h:'Status',l:1,f:r=>held.has(r.s)?'Held':'<span class="up">New buy</span>'});
   if(cap)cols.push({h:'Qty',f:r=>r.qty==null?'–':nf(r.qty,0)},{h:'Amount ₹',f:r=>r.qty==null?'–':nf(r.qty*r.close,0)});
+  const sip=mpView==='sip';
+  $('mpTW').hidden=sip;$('mpActs').hidden=sip;$('mpSip').hidden=!sip;$('mpCapL').hidden=sip;$('mpAddL').hidden=!sip;
+  if(sip)sipDraw(R,by,N);
   table('mpT',cols,rows,'mp');
   if(mpSel){const tr=[...$('mpT').tBodies[0].rows].find(t=>t.cells[1]&&t.cells[1].textContent.trim().split(' ')[0]===mpSel);
     if(tr){tr.classList.add('selrow');if(mpJump){mpJump=false;tr.scrollIntoView({behavior:'smooth',block:'center'})}}}
@@ -553,6 +559,45 @@ function mpDraw(){
   $('hMpTr').textContent=`Track record: ${sg((cp-1)*100,1)}% vs ${sg((cb-1)*100,1)}% for the average ${UN} stock since ${fd(T[0].from,{month:'short',year:'numeric'})}`;
   $('mpTr').innerHTML=`<thead><tr><th class="l">From</th><th class="l">To</th><th>Portfolio</th><th>Avg ${esc(UN)} stock</th><th>Difference</th><th title="How many of the 30 were new at the start of the period">Names changed</th></tr></thead><tbody>${[...T].reverse().map(t=>`<tr><td class="l">${esc(fd(t.from,{day:'numeric',month:'short',year:'2-digit'}))}</td><td class="l">${t.m==='now'?'today':esc(fd(t.to,{day:'numeric',month:'short',year:'2-digit'}))}</td><td>${pc(t.p)}</td><td>${pc(t.b)}</td><td>${t.p==null||t.b==null?'–':pc(t.p-t.b)}</td><td>${t.new??'–'}</td></tr>`).join('')}</tbody>`;
 }
+// SIP plan: the user's own holdings (this browser only, per universe + ranking) plus this month's new
+// money -> sell what left the top 30, then bring the 30 up toward equal value, whole shares only,
+// most underweight first; leftover cash carries to next month. Follows the market filter.
+let mpH=store.get('mpHold',{});
+const HK=()=>mpUni+'_'+mpRule;
+function sipPlan(R,by,N){
+  const H=mpH[HK()]||{q:{},cash:0},q=H.q,add=+$('mpAdd').value||0,px=k=>(by.get(k)||{}).close;
+  const top=R.today.map(x=>x.s),rank=new Map(R.today.map(x=>[x.s,x.rk])),cashOut=(niftyVs200()??1)<0;
+  const rows=[];let proceeds=0;
+  Object.keys(q).filter(k=>q[k]>0&&(cashOut||!rank.has(k))).forEach(k=>{const p=px(k);if(p)proceeds+=q[k]*p;rows.push({s:k,have:q[k],p,dq:-q[k],why:cashOut?'Market filter: cash':'Left the top '+N})});
+  const budget=add+(H.cash||0)+proceeds;
+  if(cashOut)return {rows,budget,left:budget,proceeds,T:0,cashOut,H};
+  const keep=top.map(k=>({s:k,have:q[k]||0,p:px(k),rk:rank.get(k)}));
+  const total=keep.reduce((a,k)=>a+(k.p?k.have*k.p:0),0)+budget;
+  let T=total/N;keep.forEach(k=>{k.big=!k.p||k.p>2*T});            // one share > 2x the per-stock amount: skip
+  const fit=keep.filter(k=>!k.big);T=(total-keep.filter(k=>k.big).reduce((a,k)=>a+(k.p?k.have*k.p:0),0))/Math.max(1,fit.length);
+  keep.forEach(k=>{k.def=k.big?0:Math.max(0,T-k.have*k.p)});
+  const D=keep.reduce((a,k)=>a+k.def,0),f=D>budget?budget/D:1;let left=budget;
+  keep.forEach(k=>{k.dq=k.big?0:Math.floor(k.def*f/k.p);left-=k.dq*(k.p||0)});
+  // leftover: one share at a time to the smallest holding that fits, until no share fits
+  for(let g=0;g<5000;g++){const c=keep.filter(k=>!k.big&&k.p<=left).sort((a,b)=>(a.have+a.dq)*a.p-(b.have+b.dq)*b.p)[0];if(!c)break;c.dq++;left-=c.p}
+  return {rows:[...rows,...keep],budget,left,proceeds,T,cashOut,H};
+}
+function sipDraw(R,by,N){
+  const P=sipPlan(R,by,N),r0=v=>'₹'+nf(v,0);
+  const act=r=>r.dq<0?`<b class="dn">Sell all</b>`:r.dq>0?`<b class="up">Buy</b>`:r.big?`<span title="One share costs more than twice the per-stock amount">Skip (price)</span>`:'Hold';
+  lists.mpsip=P.rows.map(r=>({symbol:r.s,action:r.dq<0?'SELL':r.dq>0?'BUY':'HOLD',qty:Math.abs(r.dq),price:r.p,amount:Math.round(Math.abs(r.dq)*(r.p||0)),holdAfter:r.have+r.dq}));
+  const buys=P.rows.filter(r=>r.dq>0).reduce((a,r)=>a+r.dq*r.p,0);
+  $('mpSip').innerHTML=`<p class="readout">${P.cashOut?'<b class="dn">Market filter says cash</b> (Nifty below its 200-day average): sell everything and keep the money in a liquid fund; no buys this month. ':''}New money ${r0(+$('mpAdd').value||0)} + cash carried ${r0(P.H.cash||0)} + sales ${r0(P.proceeds)} = <b>${r0(P.budget)}</b> to invest${P.cashOut?'':`. Target per stock ${r0(P.T)}. Buys ${r0(buys)}, cash left for next month <b>${r0(P.left)}</b>`}.</p>
+  <div class="scroll"><table><thead><tr><th class="l">Stock</th><th>Rank today</th><th>Price</th><th>You hold</th><th class="l">Action</th><th>Qty</th><th>Amount ₹</th><th>Value after ₹</th></tr></thead><tbody>${P.rows.map(r=>`<tr><td class="l">${esc(r.s)}</td><td>${r.rk??'<span class="dn">out</span>'}</td><td>${r.p==null?'–':nf(r.p,2)}</td><td><input class="mpQ" data-s="${esc(r.s)}" type="number" min="0" step="1" inputmode="numeric" value="${r.have||''}" placeholder="0" aria-label="Shares of ${esc(r.s)} you hold"></td><td class="l">${act(r)}</td><td>${r.dq?nf(Math.abs(r.dq),0):'–'}</td><td>${r.dq&&r.p?nf(Math.abs(r.dq)*r.p,0):'–'}</td><td>${r.p?nf((r.have+r.dq)*r.p,0):'–'}</td></tr>`).join('')}</tbody></table></div>
+  <div class="acts"><button type="button" id="mpDone">I've placed these trades</button><button data-csv="mpsip">Download plan CSV</button><button type="button" id="mpClr">Clear my holdings</button><span class="small">Holdings are saved in this browser only, separately for each index and ranking. Prices are the latest close; place orders on the rebalance day.</span></div>`;
+}
+$('mpSip').addEventListener('change',e=>{const i=e.target.closest('input.mpQ');if(!i)return;const H=mpH[HK()]||(mpH[HK()]={q:{},cash:0});const v=Math.max(0,Math.floor(+i.value||0));if(v)H.q[i.dataset.s]=v;else delete H.q[i.dataset.s];store.set('mpHold',mpH);mpDraw()});
+$('mpSip').addEventListener('click',e=>{
+  if(e.target.id==='mpClr'){if(!confirm('Clear the holdings saved for this index and ranking?'))return;delete mpH[HK()];store.set('mpHold',mpH);mpDraw()}
+  if(e.target.id==='mpDone'){const U=MP.u?(MP.u[mpUni]||MP.u.n200):MP,P=sipPlan(U.rules[mpRule],new Map(ST().map(s=>[s.symbol,s])),MP.n),q={};
+    P.rows.forEach(r=>{const n=r.have+r.dq;if(n>0)q[r.s]=n});mpH[HK()]={q,cash:Math.round(P.left)};$('mpAdd').value='';store.set('mpAdd','');store.set('mpHold',mpH);mpDraw();flash(e.target,'Saved')}
+});
+$('mpAdd').value=store.get('mpAdd','');$('mpAdd').addEventListener('input',()=>{store.set('mpAdd',$('mpAdd').value);mpDraw()});
 $('mpCap').value=store.get('mpCap','');$('mpCap').addEventListener('input',()=>{full.mp=false;mpDraw()});
 function months(){
   const by=new Map();days.forEach(d=>{const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)});
@@ -763,6 +808,7 @@ const csvOf={
   ladp:()=>toCsv(lists.ladp,['symbol','name','industry','close','chg','r20','rs','offHigh']),
   indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','offAth','ath','nhDays','rs','r20']),
+  mpsip:()=>toCsv(lists.mpsip,['symbol','action','qty','price','amount','holdAfter']),
   mp:()=>toCsv(lists.mp,['rk','symbol','name','industry','close','bd','bp','sb','mo','sc','since','rkNow','qty']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
   log:()=>toCsv(days.slice(-period),['date','read','pct50','pct200','nh1m','nl1m','nh3m','nl3m','nh6m','nl6m','nh52','nl52','up4','dn4','up25','dn25','up50','dn50','thrust','adv','dec','stocks']),
