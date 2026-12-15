@@ -76,7 +76,7 @@ footer{font-size:14px;color:var(--mute)}
 </div></header>
 
 <nav class="toc" aria-label="Sections"><div class="scroll">
-  <a href="#when">When it updates</a><a href="#cheat">Cheat sheet</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#next">What happened next</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#rotation">Sector rotation</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#scanner">Setup scanner</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
+  <a href="#when">When it updates</a><a href="#cheat">Cheat sheet</a><a href="#ticker">Ticker</a><a href="#headline">Headline</a><a href="#chart">Chart</a><a href="#next">What happened next</a><a href="#reads">The five reads</a><a href="#ladder">Highs vs lows</a><a href="#sessions">125 sessions</a><a href="#clusters">Industries</a><a href="#rotation">Sector rotation</a><a href="#momentum">Momentum</a><a href="#highs">52-week highs</a><a href="#rs">RS rating</a><a href="#momo30">Momentum portfolio</a><a href="#scanner">Setup scanner</a><a href="#log">Day by day</a><a href="#sizer">Position sizer</a><a href="#tradingview">TradingView</a><a href="#data">About the data</a>
 </div></nav>
 
 <main class="band"><div class="wrap">
@@ -243,6 +243,21 @@ footer{font-size:14px;color:var(--mute)}
   <p>Relative strength from <b>1 to 99</b>: how a stock's past year compares with every other stock in the list. It weights the latest three months double (40% of the score, then 20% each for the three quarters before), so a stock that is strong now ranks above one that was strong a year ago. An RS of 90 means the stock beat 90% of the list.</p>
   <p>Set <b>RS at least</b> (80 is a common cut-off for leaders), pick an industry, or type a symbol or company name in <b>Find</b>. Stocks listed for less than a year have no rating.</p>
   <p class="tip">Ratings here are calculated independently and will differ by a few points from MarketSmith or other services.</p>
+</section>
+
+<section class="entry" id="momo30">
+  <h2>Momentum portfolio</h2>
+  <p>A simple, rules-only portfolio: the <b>30 Nifty 200 stocks with the strongest momentum</b>, equal weight, rebuilt once a month at the close of the month's last session. Nothing else is judged: no charts, no news.</p>
+  <ul>
+    <li><b>6-month</b> ranks by the last 6 months' (125 sessions') return.</li>
+    <li><b>12-1 month</b> ranks by the return from a year ago to a month ago. Skipping the latest month avoids buying stocks right after a short burst, which often pull back.</li>
+    <li><b>Current portfolio</b>: the 30 stocks the rule picked at the last month end, with how each has done since and its rank today. A red rank means it is outside the top 30 now and would be sold if you rebalanced today.</li>
+    <li><b>If rebalanced today</b>: today's top 30, marked Held or New buy. The two boxes above the table list what would be bought and sold.</li>
+    <li><b>Capital</b>: type your amount to get the quantity and rupee amount per stock (equal weight, whole shares).</li>
+  </ul>
+  <p><b>How to run it:</b> on the last trading day of each month, after the close (the dashboard updates around 16:20 IST), open the panel, switch to <b>If rebalanced today</b>, sell what is in the sell box and buy the new names. Hold until the next month end.</p>
+  <p><b>Track record</b> shows each month's result against the average Nifty 200 stock for the last 12 months. It uses <b>today's</b> Nifty 200 members for past months, so stocks that dropped out of the index are missing; that flatters the record. It also leaves out costs and tax.</p>
+  <p class="tip">Published long-term tests of this kind of rule in India show roughly 6–7% a year more than the Nifty 200 before tax, with drawdowns about as deep as the index, long stretches of lagging, and only about 6 winning months in 10. Monthly rebalancing turns the portfolio over about 4× a year: brokerage and slippage cost roughly 2–2.5% a year, and almost all gains are short-term for tax. Rebalancing less often (e.g. every 6 months) cuts both, at the cost of some return.</p>
 </section>
 
 <section class="entry" id="scanner">
