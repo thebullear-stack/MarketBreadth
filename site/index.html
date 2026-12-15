@@ -99,6 +99,7 @@ button.row[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transp
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
+.mpFlt{border-left:4px solid var(--rule);padding:8px 12px;margin:0 0 14px;background:color-mix(in srgb,var(--ink) 4%,transparent);border-radius:0 8px 8px 0;font-size:15px}.mpFlt.ok{border-left-color:var(--up)}.mpFlt.no{border-left-color:var(--dn)}
 .mpChg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}.mpChg>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}.mpChg h3{font-size:13px;margin:0 0 6px;font-weight:600}
 .mpChg .chip{min-height:32px;margin:2px 6px 2px 0;padding:2px 10px;border-radius:16px;font-size:13px;font-weight:600}.mpChg .chip[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:var(--acc);color:var(--ink)}
 #mpT tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#mpT tr.selrow td:first-child{box-shadow:inset 3px 0 var(--acc)}@media(max-width:600px){.mpChg{grid-template-columns:1fr}}
@@ -289,6 +290,7 @@ footer p{max-width:85ch}
     <label>Capital ₹<input id="mpCap" type="number" min="0" step="10000" inputmode="numeric" placeholder="e.g. 1000000"></label>
   </div>
   <p class="readout" id="mpSum"></p>
+  <div class="mpFlt" id="mpFlt"></div>
   <div class="mpChg" id="mpChg"></div>
   <div class="scroll"><table id="mpT"></table></div>
   <div class="acts"><span class="small" id="mpN"></span><button data-more="mp">Show all</button><button data-csv="mp">Download CSV</button><button data-copy="mp">Copy for TradingView</button><button data-tv="mp">TradingView file</button></div>
@@ -499,6 +501,23 @@ function rotation(){
 document.addEventListener('click',e=>{const t=e.target.closest('[data-ri]');if(!t)return;indPick=t.dataset.ri;full.indp=false;industries();rotation();$('indP').scrollIntoView({behavior:'smooth',block:'start'})});
 // Momentum portfolio (data/momentum.json from build.py): top 30 of Nifty 200 / Midcap 150 / Smallcap 250 / Nifty 500, monthly.
 let MP=null,mpUni=store.get('mpUni','n200'),mpRule=store.get('mpRule','r6'),mpView=store.get('mpView','hold'),mpSel=null,mpJump=false;
+// Market filter: hold the momentum portfolio only while the Nifty closes the month above its
+// 200-day average (backtest 2021-26: smaller falls, same or better return for Nifty 200 / Midcap 150).
+function niftyVs200(date){
+  const i=date?days.findIndex(d=>d.date===date):days.length-1;if(i<199)return null;
+  const w=days.slice(i-199,i+1).map(d=>d.nifty);if(w.some(v=>v==null))return null;
+  return (w[199]/(w.reduce((a,b)=>a+b,0)/200)-1)*100;
+}
+function mpFilter(U,reb){
+  const now=niftyVs200(),was=niftyVs200(U.rebal);
+  if(now==null){$('mpFlt').hidden=true;return}
+  $('mpFlt').hidden=false;
+  const st=v=>`Nifty <b>${nf(Math.abs(v),1)}% ${v>=0?'above':'below'}</b> its 200-day average`;
+  const wasIn=was==null||was>=0;
+  const next=now>=0?(wasIn?'<b class="up">stay invested</b>':'<b class="up">buy back in</b>: buy the top 30 at the close of the month\'s last session if it is still above'):(wasIn?'<b class="dn">move to cash</b>: sell everything at the close of the month\'s last session if it is still below, and park the money in a liquid fund':'<b class="dn">stay in cash</b>');
+  $('mpFlt').className='mpFlt '+(now>=0?'ok':'no');
+  $('mpFlt').innerHTML=`<b>Market filter</b> (checked at month end only): `+(was==null?'':`at the ${esc(reb)} rebalance ${st(was)} → ${was>=0?'invested':'<b class="dn">in cash this month</b>; the table shows what the rule would hold otherwise'}. `)+`Today ${st(now)} → at the next month end: ${next}.`;
+}
 function mpDraw(){
   const U=MP&&(MP.u?(MP.u[mpUni]||MP.u.n200||Object.values(MP.u)[0]):{name:'Nifty 200',...MP});
   if(!U||!U.rules||!U.rules[mpRule]){$('mpSec').hidden=true;return}
@@ -525,6 +544,7 @@ function mpDraw(){
   if(mpSel){const tr=[...$('mpT').tBodies[0].rows].find(t=>t.cells[1]&&t.cells[1].textContent.trim().split(' ')[0]===mpSel);
     if(tr){tr.classList.add('selrow');if(mpJump){mpJump=false;tr.scrollIntoView({behavior:'smooth',block:'center'})}}}
   $('hMp').textContent=`Momentum portfolio: ${UN} top ${N} (${lab})`;
+  mpFilter(U,reb);
   $('mpSum').innerHTML=`Set at the close of <b>${esc(reb)}</b>. Since then the ${N} stocks are <b>${sg(R.since,1)}%</b> on average, the average ${esc(UN)} stock <b>${sg(R.benchSince,1)}%</b>. Next rebalance: close of the last session of <b>${esc(mon(MP.asOf))}</b>.${cap?` Capital ₹${nf(cap,0)} → about ₹${nf(cap/N,0)} a stock.`:''}`;
   const chips=(L,cls,v)=>L.length?L.map(k=>`<button type="button" class="chip ${cls}" data-mpk="${esc(k)}" data-mpv="${v}" aria-pressed="${k===mpSel}" title="Show ${esc(k)} in the table">${esc(k)}</button>`).join(''):'<span class="small">None</span>';
   $('mpChg').innerHTML=`<div><h3>If rebalanced today: buy (${R.in.length})</h3>${chips(R.in,'up','today')}</div><div><h3>If rebalanced today: sell (${R.out.length})</h3>${chips(R.out,'dn','hold')}</div>`;

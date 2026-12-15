@@ -52,7 +52,18 @@ def last_weekday(d: datetime) -> datetime:
     return last
 
 
-def momentum_lines(as_of: str, prev: str | None) -> list[str]:
+def nifty_vs_200(days: list, date: str) -> float | None:
+    """% the Nifty closed above (+) or below (-) its 200-day average on that date."""
+    i = next((k for k, x in enumerate(days) if x["date"] == date), None)
+    if i is None or i < 199:
+        return None
+    w = [x.get("nifty") for x in days[i - 199:i + 1]]
+    if any(v is None for v in w):
+        return None
+    return (w[-1] / (sum(w) / 200) - 1) * 100
+
+
+def momentum_lines(as_of: str, prev: str | None, days: list | None = None) -> list[str]:
     """Month-end reminder for the dashboard's Momentum portfolio (Nifty 200 top 30, 6-month).
     On the month's last weekday: today's buys/sells. If that day was a holiday, the next message
     repeats the trade made at the actual last session."""
@@ -62,16 +73,29 @@ def momentum_lines(as_of: str, prev: str | None) -> list[str]:
     except Exception:
         return []
     d = datetime.strptime(as_of, "%Y-%m-%d")
+    track = r.get("track", [])
     if d.date() == last_weekday(d).date():
-        head, buy, sell = "rebalance at the close today", r["in"], r["out"]
+        head, buy, sell, top = "rebalance at the close today", r["in"], r["out"], [x["s"] for x in r["today"]]
+        when, before = as_of, m.get("rebal")                  # this month end, and the one before
     elif prev and m.get("rebal") == prev and prev != str(last_weekday(datetime.strptime(prev, "%Y-%m-%d")).date()):
-        when = datetime.strptime(prev, "%Y-%m-%d").strftime("%d %b")
-        head, buy, sell = f"month-end rebalance was at the close of {when}", r.get("rebIn", []), r.get("rebOut", [])
+        head = f"month-end rebalance was at the close of {datetime.strptime(prev, '%Y-%m-%d').strftime('%d %b')}"
+        buy, sell, top = r.get("rebIn", []), r.get("rebOut", []), [x["s"] for x in r["hold"]]
+        when, before = prev, (track[-2]["from"] if len(track) > 1 else None)
     else:
         return []
     full = lambda L: ", ".join(e(x) for x in L) or "none"
-    return ["", f"<b>Momentum portfolio</b> (Nifty 200 top {m.get('n', 30)}, 6-month): {e(head)}",
-            f"Buy ({len(buy)}): {full(buy)}", f"Sell ({len(sell)}): {full(sell)}"]
+    out = ["", f"<b>Momentum portfolio</b> (Nifty 200 top {m.get('n', 30)}, 6-month): {e(head)}"]
+    # Market filter: hold the portfolio only while the Nifty closes the month above its 200-day average.
+    now_v = nifty_vs_200(days or [], when)
+    was_v = nifty_vs_200(days or [], before) if before else None
+    if now_v is None:
+        return out + [f"Buy ({len(buy)}): {full(buy)}", f"Sell ({len(sell)}): {full(sell)}"]
+    filt = f"Market filter: Nifty {abs(now_v):.1f}% {'above' if now_v >= 0 else 'below'} its 200-day average"
+    if now_v < 0:
+        return out + [f"{filt} → <b>sell all and hold cash</b> (liquid fund) until a month end above it"]
+    if was_v is not None and was_v < 0:
+        return out + [f"{filt} → <b>back in: buy all {len(top)}</b>: {full(top)}"]
+    return out + [f"{filt} → stay invested", f"Buy ({len(buy)}): {full(buy)}", f"Sell ({len(sell)}): {full(sell)}"]
 
 
 def build_message() -> tuple[str, str]:
@@ -124,7 +148,7 @@ def build_message() -> tuple[str, str]:
                   f"In buy zone ({len(zone)}): {names(zone)}",
                   f"Cup with handle within 5% ({len(cwh)}): {names(cwh)}",
                   f"RS new high before price ({len(rsnh)}): {names(rsnh)}"]
-    lines += momentum_lines(L["date"], days[-2]["date"] if len(days) > 1 else None)
+    lines += momentum_lines(L["date"], days[-2]["date"] if len(days) > 1 else None, days)
     lines += ["", f'<a href="{SITE}">Open the dashboard</a>',
               "<i>Market information, not investment advice.</i>"]
     note = ai_note(lines, days, idx)
