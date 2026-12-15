@@ -833,7 +833,10 @@ def main() -> None:
 
     print("Momentum Compass...")
     bench21 = bench_return(p["close"].index)
-    comp = compass.compute({k: v[list_syms] for k, v in p.items()}, nifty_history(), bench21)
+    nifty = nifty_history()
+    comp = compass.compute({k: v[list_syms] for k, v in p.items()}, nifty, bench21)
+    # Nifty close per session, for the dashboard's "what happened next" breadth-zone history.
+    breadth["nifty"] = nifty.reindex(breadth.index).ffill(limit=3).round(2) if len(nifty) else np.nan
     stocks = stocks.merge(comp.reset_index(), on="symbol", how="left")
     print("Chart patterns...")
     pat = patterns.scan({k: v[list_syms] for k, v in p.items()})

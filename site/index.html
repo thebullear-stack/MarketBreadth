@@ -99,6 +99,7 @@ button.row[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transp
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
+#nextT tr.base td{color:var(--mute)}#nextT td{white-space:normal}
 th[data-sk]{cursor:pointer;user-select:none}th[data-sk]:hover{color:var(--ink)}th[aria-sort]{color:var(--ink)}th .arr{font-size:10px;margin-left:3px}
 th:first-child,td:first-child,.l{text-align:left}
 td{font-variant-numeric:tabular-nums}
@@ -172,6 +173,13 @@ footer p{max-width:85ch}
   <div class="readout" id="ro">Move across the chart to read a day.</div>
   <div class="fig"><svg id="ch" role="img" aria-label="Breadth chart"></svg></div>
   <div class="legend" id="leg"></div>
+</div></section>
+
+<section class="band tight"><div class="wrap panel">
+  <h2 id="hNext">What happened next</h2>
+  <p class="sub" id="nextS"></p>
+  <div class="scroll"><table id="nextT"></table></div>
+  <p class="small" id="nextN" style="margin:10px 0 0"></p>
 </div></section>
 
 <section class="band tight"><div class="wrap grid2">
@@ -409,6 +417,26 @@ function ladList(){
 }
 $('lad').addEventListener('click',e=>{const b=e.target.closest('[data-lk]');if(!b)return;ladPick=ladPick===b.dataset.lk?null:b.dataset.lk;full.ladp=false;ladder();ladList();if(ladPick)$('ladP').scrollIntoView({behavior:'smooth',block:'nearest'})});
 $('ladPX').addEventListener('click',()=>{ladPick=null;ladder();ladList()});
+// What happened next: past sessions whose % above 50-day was close to today's, and the Nifty and
+// equal-weight (average stock) moves over the following 20 and 60 sessions, against all sessions.
+function nextUp(){
+  const D=days,L=D.at(-1),now=L.pct50,H=[20,60];
+  const fwd=(k,i,h)=>D[i+h]&&D[i][k]&&D[i+h][k]?100*(D[i+h][k]/D[i][k]-1):null;
+  let band=5,zone=[];
+  for(;band<=12.5;band+=2.5){zone=D.map((d,i)=>i).filter(i=>i<D.length-20&&D[i].pct50!=null&&Math.abs(D[i].pct50-now)<=band);if(zone.length>=60)break}
+  const all=D.map((d,i)=>i).filter(i=>i<D.length-20);
+  const q=(a,p)=>{const x=[...a].sort((m,n)=>m-n);if(!x.length)return null;const k=(x.length-1)*p,f=Math.floor(k);return x[f]+(x[Math.min(f+1,x.length-1)]-x[f])*(k-f)};
+  const stat=(idx,k,h)=>{const v=idx.map(i=>fwd(k,i,h)).filter(x=>x!=null);if(v.length<10)return null;return {n:v.length,med:q(v,.5),up:100*v.filter(x=>x>0).length/v.length,lo:q(v,.1),hi:q(v,.9)}};
+  const cell=st=>st?`<b class="${st.med>=0?'up':'dn'}">${sg(st.med,1)}%</b> <span class="small">up ${nf(st.up,0)}% of the time · range ${sg(st.lo,1)} to ${sg(st.hi,1)}%</span>`:'<span class="small">–</span>';
+  const hasN=D.some(d=>d.nifty),lo=Math.max(0,now-band),hi=Math.min(100,now+band);
+  const rows=[...(hasN?[['Nifty 50',`breadth ${nf(lo,0)}–${nf(hi,0)}%`,zone,'nifty'],['Nifty 50','all sessions',all,'nifty']]:[]),
+    ['Average stock (equal-weight)',`breadth ${nf(lo,0)}–${nf(hi,0)}%`,zone,'ew'],['Average stock (equal-weight)','all sessions',all,'ew']];
+  $('nextT').innerHTML=`<thead><tr><th class="l">Index</th><th class="l">When</th>${H.map(h=>`<th class="l">Next ${h} sessions</th>`).join('')}</tr></thead><tbody>${rows.map(([n,w,idx,k])=>`<tr${w==='all sessions'?' class="base"':''}><td class="l">${n}</td><td class="l">${w}</td>${H.map(h=>`<td class="l">${cell(stat(idx,k,h))}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const k=hasN?'nifty':'ew',z=stat(zone,k,20),a=stat(all,k,20),nm=hasN?'Nifty':'the average stock';
+  $('hNext').textContent=z&&a?`With ${nf(now,1)}% above the 50-day, ${nm} has gained a median ${sg(z.med,1)}% over the next 20 sessions (all sessions: ${sg(a.med,1)}%)`:'What happened next';
+  $('nextS').textContent=`Every past session in the last ${nf(D.length)} whose share of stocks above the 50-day average was within ${band} points of today's ${nf(now,1)}% (${zone.length} sessions), and what followed. "Range" covers the middle 80% of outcomes. Compare each line with "all sessions" to see whether this zone is really different from an average day.`;
+  $('nextN').textContent='History, not a forecast. Neighbouring sessions overlap, so the samples are not independent, and the breadth history uses today\'s liquid stocks (survivorship bias makes past breadth read a few points stronger).';
+}
 function months(){
   const by=new Map();days.forEach(d=>{const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)});
   const M=[...by.entries()].slice(-12).map(([k,D])=>({k,avg:D.reduce((a,d)=>a+d.thrust,0)/D.length,up:Math.max(...D.map(d=>d.up25)),dn:Math.max(...D.map(d=>d.dn25)),n:D.length}));
@@ -681,7 +709,7 @@ async function load(){
   ticker();figures();
   $('leg').innerHTML=`<span><i class="sw" style="background:var(--ink)"></i>Equal-weight index (period start = 100)</span><span><i class="sw" style="background:var(--acc)"></i>% above 50-day average</span>`+Object.entries(READS).map(([k,c])=>`<span><i class="sw" style="background:${c}"></i>${k}</span>`).join('');
   const ro=new ResizeObserver(chart);ro.observe($('ch'));
-  ladder();months();strips();industries();log();
+  ladder();months();strips();industries();log();nextUp();
   const opts=S.industries.map(i=>i.industry).sort().map(i=>`<option>${esc(i)}</option>`).join('');
   ['sInd','nInd','rsInd','cInd'].forEach(id=>$(id).insertAdjacentHTML('beforeend',opts));
   $('sDays').innerHTML=S.meta.lookbacks.map(n=>`<option value="${n}">${n} sessions</option>`).join('');
