@@ -73,6 +73,7 @@ h2{font-size:22px;line-height:1.15;font-weight:600;margin:0 0 6px}
 .star{font:inherit;font-size:15px;line-height:1;border:0;background:none;padding:0 4px 0 0;cursor:pointer;color:var(--mute);vertical-align:-1px}.star[aria-pressed=true]{color:var(--acc)}
 .wadd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.wadd input{font:inherit;font-size:15px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);width:14em}
 .wadd button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+.alertB{margin:14px 0 0;padding:10px 14px;border-radius:6px;font-size:15px;line-height:1.4;background:#3d2a00;color:#ffd27a;border-left:4px solid #ffbf47}.alertB.good{background:#12301f;color:#9be3b8;border-left-color:#41c27a}.alertB b{color:#fff}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
 .rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
@@ -106,6 +107,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
   <div class="tick" id="tick"></div>
   <h1 id="head">Reading live breadth…</h1>
   <div class="figs" id="figs"></div>
+  <div class="alertB" id="alert" role="status" hidden></div>
 </div></header>
 
 <main>
@@ -319,7 +321,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  O=o;pick(PICK,true);drawDay(cl,last);drawWatch();['boT','nhT','mvT'].forEach(sortT);
+  O=o;pick(PICK,true);drawDay(cl,last);partAlert(cl);drawWatch();['boT','nhT','mvT'].forEach(sortT);
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
@@ -373,6 +375,18 @@ function drawDay(cl,last){
   $('dayH').textContent=`Breadth through the day: ${P.length} reading${P.length===1?'':'s'} since ${P[0].hm}`;
   $('dayP').hidden=false;
 }
+// Participation alert: share of breadth stocks rising vs its extreme in the last hour. Nifty up while
+// that share fell 10+ points = rally losing participation; Nifty down while it rose 10+ = selling fading.
+function partAlert(cl){
+  const P=(LIVE.day||[]).filter(p=>p&&p.hm&&p.adv+p.dec>0),el=$('alert');el.hidden=true;
+  if(cl||P.length<3)return;
+  const L=P.at(-1),t=dmin(L.hm),sh=p=>100*p.adv/(p.adv+p.dec),W=P.filter(p=>dmin(p.hm)>=t-60&&p!==L);
+  if(!W.length||t-dmin(W[0].hm)<30)return;
+  const hi=W.reduce((a,p)=>sh(p)>sh(a)?p:a),lo=W.reduce((a,p)=>sh(p)<sh(a)?p:a),now=sh(L),nf=L.nf;
+  if(nf!=null&&nf>=0&&sh(hi)-now>=10){el.className='alertB';el.innerHTML=`<b>Rally losing participation.</b> Nifty is ${sg(nf,2)}%, but the share of stocks rising fell from ${nf_(sh(hi))}% at ${hi.hm} to ${nf_(now)}% at ${L.hm}. Fewer stocks are carrying the index.`;el.hidden=false}
+  else if(nf!=null&&nf<0&&now-sh(lo)>=10){el.className='alertB good';el.innerHTML=`<b>Selling losing steam.</b> Nifty is ${sg(nf,2)}%, but the share of stocks rising climbed from ${nf_(sh(lo))}% at ${lo.hm} to ${nf_(now)}% at ${L.hm}. More stocks are turning up under the surface.`;el.hidden=false}
+}
+const nf_=v=>nf(v,0);
 function dayRead(i,hover){
   if(!DAY)return;const p=DAY.P[i],C=DAY.C;
   $('dayR').innerHTML=`<b>${p.hm} IST</b> · ${nf(p.p50,1)}% above 50-day · advancers ${p.adv} / decliners ${p.dec} · 1-month highs ${p.h} / lows ${p.l} · average stock ${sg(p.ew,2)}%${p.nf!=null?` · Nifty ${sg(p.nf,2)}%`:''}`;
