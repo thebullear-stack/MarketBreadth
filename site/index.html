@@ -326,6 +326,7 @@ footer p{max-width:85ch}
 <section class="band tight" id="early"><div class="wrap panel">
   <h2 id="hEl">Early leaders</h2>
   <p class="sub">Stocks coming out of a long base: the old peak is at least 1.5 years back, the stock fell 30%+ from it, and now it is back within 15% of that peak (or up to 25% through it, within the last 3 months), above a rising 200-day average, with its RS line at a 1-year high. This is the early stage the momentum portfolio buys much later (Laurus Labs was flagged in Jan 2025 near ₹600). Earnings are not checked: confirm accelerating EPS and sales yourself before buying.</p>
+  <div class="mpFlt" id="elFlt" hidden></div>
   <div class="ctrl">
     <label>Show<select id="elF"><option value="all">All</option><option value="bo">Broke out above the old peak</option><option value="near">Still below the old peak</option></select></label>
     <label>Industry<select id="elInd"><option value="">All industries</option></select></label>
@@ -612,6 +613,9 @@ $('mpSip').addEventListener('click',e=>{
 $('mpAdd').value=store.get('mpAdd','');$('mpAdd').addEventListener('input',()=>{store.set('mpAdd',$('mpAdd').value);mpDraw()});
 $('mpCap').value=store.get('mpCap','');$('mpCap').addEventListener('input',()=>{full.mp=false;mpDraw()});
 function early(){
+  const fv=niftyVs200();
+  if(fv!=null){$('elFlt').hidden=false;$('elFlt').className='mpFlt '+(fv>=0?'ok':'no');
+    $('elFlt').innerHTML=`<b>Market filter:</b> Nifty <b>${nf(Math.abs(fv),1)}% ${fv>=0?'above':'below'}</b> its 200-day average → `+(fv>=0?'<b class="up">healthy: use this list</b>. Start with the top scores, check their earnings, buy small with a stop.':'<b class="dn">weak: watchlist only</b>. Most of these setups failed in past corrections; note the names that hold up and buy when the Nifty is back above its 200-day average.')}
   const f=$('elF').value,ind=$('elInd').value;store.set('el',{f});
   // Rank: average percentile (within today's list) of the 6-month return and the depth of the base
   // (deeper = better). Top third gained a median +19.6% over the next 6 months vs +9.0% for the bottom third (2022-26).
