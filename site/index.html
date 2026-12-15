@@ -100,7 +100,8 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
 .mpChg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}.mpChg>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}.mpChg h3{font-size:13px;margin:0 0 6px;font-weight:600}
-.mpChg .chip{display:inline-block;margin:2px 6px 2px 0;font-size:13px}@media(max-width:600px){.mpChg{grid-template-columns:1fr}}
+.mpChg .chip{min-height:32px;margin:2px 6px 2px 0;padding:2px 10px;border-radius:16px;font-size:13px;font-weight:600}.mpChg .chip[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:var(--acc);color:var(--ink)}
+#mpT tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#mpT tr.selrow td:first-child{box-shadow:inset 3px 0 var(--acc)}@media(max-width:600px){.mpChg{grid-template-columns:1fr}}
 .rotW{max-width:760px;margin:0 auto 14px}#rotC{width:100%;height:auto;display:block;overflow:visible}
 #rotC text{font-size:11px;fill:var(--mute)}#rotC .ql{font-size:12px;font-weight:600;fill:var(--ink)}#rotC .ax{stroke:var(--mute);stroke-width:1}
 #rotC circle{cursor:pointer;stroke:var(--panel);stroke-width:1.5}#rotC circle:hover,#rotC circle.on{stroke:var(--ink);stroke-width:2}
@@ -496,7 +497,7 @@ function rotation(){
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-ri]');if(!t)return;indPick=t.dataset.ri;full.indp=false;industries();rotation();$('indP').scrollIntoView({behavior:'smooth',block:'start'})});
 // Momentum portfolio (data/momentum.json from build.py): Nifty 200 top 30, monthly.
-let MP=null,mpRule=store.get('mpRule','r6'),mpView=store.get('mpView','hold');
+let MP=null,mpRule=store.get('mpRule','r6'),mpView=store.get('mpView','hold'),mpSel=null,mpJump=false;
 function mpDraw(){
   if(!MP||!MP.rules||!MP.rules[mpRule]){$('mpSec').hidden=true;return}
   $('mpSec').hidden=false;
@@ -507,16 +508,22 @@ function mpDraw(){
   const lab=mpRule==='r6'?'6-month':'12-1 month',held=new Set(R.hold.map(h=>h.s)),hold=mpView==='hold';
   const mon=d=>fd(d,{month:'long'}),reb=fd(MP.rebal,{day:'numeric',month:'short',year:'numeric'});
   const rows=(hold?R.hold:R.today).map(h=>{const st=by.get(h.s)||{symbol:h.s,name:h.s,industry:'–'};
-    return {...st,...h,qty:cap&&st.close?Math.floor(cap/N/st.close):null}});
-  const cols=[{h:'#',f:r=>r.rk},cSym,cInd,cCl,{h:hold?`${lab} at rebalance`:`${lab} return`,f:r=>pc(r.sc)}];
+    const hb=hold?h:(R.hold.find(x=>x.s===h.s)||{});
+    return {...st,...h,bd:hb.bd,bp:hb.bp,sb:hb.sb,mo:hb.mo,qty:cap&&st.close?Math.floor(cap/N/st.close):null}});
+  const cBuy=[{h:'Bought',f:r=>r.bd?esc(fd(r.bd,{day:'numeric',month:'short',year:'2-digit'})):(hold?'–':'<span class="up">today</span>'),sv:r=>r.bd||'9999'},
+    {h:'Buy price',f:r=>r.bp==null?'–':nf(r.bp,2)},{h:'Since bought',f:r=>pc(r.sb)},
+    {h:'Months held',f:r=>r.mo==null?'–':`<span title="${r.mo>=12?'Held 12+ months: long-term for tax':'Under 12 months: short-term gain for tax'}">${r.mo}</span>`}];
+  const cols=[{h:'#',f:r=>r.rk},cSym,cInd,cCl,...cBuy,{h:hold?`${lab} at rebalance`:`${lab} return`,f:r=>pc(r.sc)}];
   if(hold)cols.push({h:'Since rebalance',f:r=>pc(r.since)},{h:'Rank today',f:r=>r.rkNow==null?'–':r.rkNow>N?`<span class="dn" title="Outside the top ${N} today: would be sold if rebalanced now">${r.rkNow}</span>`:r.rkNow});
   else cols.push({h:'Status',l:1,f:r=>held.has(r.s)?'Held':'<span class="up">New buy</span>'});
   if(cap)cols.push({h:'Qty',f:r=>r.qty==null?'–':nf(r.qty,0)},{h:'Amount ₹',f:r=>r.qty==null?'–':nf(r.qty*r.close,0)});
   table('mpT',cols,rows,'mp');
+  if(mpSel){const tr=[...$('mpT').tBodies[0].rows].find(t=>t.cells[1]&&t.cells[1].textContent.trim().split(' ')[0]===mpSel);
+    if(tr){tr.classList.add('selrow');if(mpJump){mpJump=false;tr.scrollIntoView({behavior:'smooth',block:'center'})}}}
   $('hMp').textContent=`Momentum portfolio: Nifty 200 top ${N} (${lab})`;
   $('mpSum').innerHTML=`Set at the close of <b>${esc(reb)}</b>. Since then the ${N} stocks are <b>${sg(R.since,1)}%</b> on average, the average Nifty 200 stock <b>${sg(R.benchSince,1)}%</b>. Next rebalance: close of the last session of <b>${esc(mon(MP.asOf))}</b>.${cap?` Capital ₹${nf(cap,0)} → about ₹${nf(cap/N,0)} a stock.`:''}`;
-  const chips=(L,cls)=>L.length?L.map(k=>`<span class="chip ${cls}">${esc(k)}</span>`).join(''):'<span class="small">None</span>';
-  $('mpChg').innerHTML=`<div><h3>If rebalanced today: buy (${R.in.length})</h3>${chips(R.in,'up')}</div><div><h3>If rebalanced today: sell (${R.out.length})</h3>${chips(R.out,'dn')}</div>`;
+  const chips=(L,cls,v)=>L.length?L.map(k=>`<button type="button" class="chip ${cls}" data-mpk="${esc(k)}" data-mpv="${v}" aria-pressed="${k===mpSel}" title="Show ${esc(k)} in the table">${esc(k)}</button>`).join(''):'<span class="small">None</span>';
+  $('mpChg').innerHTML=`<div><h3>If rebalanced today: buy (${R.in.length})</h3>${chips(R.in,'up','today')}</div><div><h3>If rebalanced today: sell (${R.out.length})</h3>${chips(R.out,'dn','hold')}</div>`;
   $('mpN').textContent=`${rows.length} stocks · ${MP.members} of ${MP.listed} Nifty 200 members priced`;
   let cp=1,cb=1;const T=R.track.map(t=>{cp*=1+(t.p??0)/100;cb*=1+(t.b??0)/100;return t});
   $('hMpTr').textContent=`Track record: ${sg((cp-1)*100,1)}% vs ${sg((cb-1)*100,1)}% for the average Nifty 200 stock since ${fd(T[0].from,{month:'short',year:'numeric'})}`;
@@ -590,6 +597,7 @@ const ST=()=>S.stocks;
 const SRT=store.get('sort',{});
 const cellText=h=>String(h).replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
 function sortVal(c,r){
+  if(c.sv)return c.sv(r);
   const t=cellText(c.f(r));if(t===''||t==='–')return null;if(t==='●')return 1;
   const m=t.replace(/[,+%×₹\s]/g,'').replace(/−/g,'-');
   return /^-?\d[\d.]*(\/\d+)?$/.test(m)?parseFloat(m):t.toLowerCase();
@@ -731,7 +739,7 @@ const csvOf={
   ladp:()=>toCsv(lists.ladp,['symbol','name','industry','close','chg','r20','rs','offHigh']),
   indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
   near:()=>toCsv(lists.near,['symbol','name','industry','close','offHigh','hi52','offAth','ath','nhDays','rs','r20']),
-  mp:()=>toCsv(lists.mp,['rk','symbol','name','industry','close','sc','since','rkNow','qty']),
+  mp:()=>toCsv(lists.mp,['rk','symbol','name','industry','close','bd','bp','sb','mo','sc','since','rkNow','qty']),
   rs:()=>toCsv(lists.rs,['symbol','name','industry','close','rs','r250','r60','offHigh']),
   log:()=>toCsv(days.slice(-period),['date','read','pct50','pct200','nh1m','nl1m','nh3m','nl3m','nh6m','nl6m','nh52','nl52','up4','dn4','up25','dn25','up50','dn50','thrust','adv','dec','stocks']),
   ind:()=>toCsv(S.industries,['industry','stocks','at3m','pct3m','at1m','pct1m','at6m','pct6m','pct50','medR20','medRs'])};
@@ -752,8 +760,9 @@ document.addEventListener('click',e=>{
   if(d.tv)download(`${d.tv}-watchlist-${stamp()}.txt`,tvList(lists[d.tv]),'text/plain');
   if(d.tvg)download(`${d.tvg}-by-industry-${stamp()}.txt`,tvGrouped(lists[d.tvg]),'text/plain');
   if(d.more){full[d.more]=!full[d.more];redraw[d.more]()}
-  if(d.mr){mpRule=d.mr;store.set('mpRule',mpRule);mpDraw()}
-  if(d.mv){mpView=d.mv;store.set('mpView',mpView);mpDraw()}
+  if(d.mr){mpRule=d.mr;mpSel=null;store.set('mpRule',mpRule);mpDraw()}
+  if(d.mv){mpView=d.mv;mpSel=null;store.set('mpView',mpView);mpDraw()}
+  if(d.mpk){mpSel=mpSel===d.mpk?null:d.mpk;mpView=d.mpv;mpJump=!!mpSel;store.set('mpView',mpView);mpDraw()}
   if(d.mi!==undefined){$('sInd').value=d.mi;momo()}
   if(d.cs){selCmp=d.cs;card();if(innerWidth<900)$('cmpCard').scrollIntoView({behavior:'smooth',block:'start'})}
   if(d.cf){$('cSig').value=d.cf;$('cPat').value='';$('cMin').value='0';$('cStage').value='';$('cInd').value='';full.cmp=false;cmp()}

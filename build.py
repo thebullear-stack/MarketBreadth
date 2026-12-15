@@ -870,7 +870,7 @@ def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
     ends = [k for k in range(len(idx) - 1) if idx[k].month != idx[k + 1].month and k >= 252]
     if not ends:
         return None
-    ends = ends[-(MOMO_TRACK + 1):]
+    all_ends, ends = ends, ends[-(MOMO_TRACK + 1):]
 
     def score(i: int, rule: str) -> pd.Series:
         skip, back = MOMO_RULES[rule]
@@ -889,6 +889,16 @@ def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
         rk_now = now.rank(ascending=False, method="first")
         top_now = now.nlargest(MOMO_N)
         since = ret(ends[-1], last, hold.index)
+        picks = {e: set(score(e, rule).nlargest(MOMO_N).index) for e in all_ends}
+
+        def bought(k: str) -> dict:
+            # Entry = first month end of the stock's current unbroken run in the portfolio.
+            j = len(all_ends) - 1
+            while j > 0 and k in picks[all_ends[j - 1]]:
+                j -= 1
+            e, px = all_ends[j], c.iloc[all_ends[j]][k]
+            return {"bd": str(idx[e].date()), "bp": r2(px), "mo": len(all_ends) - j,
+                    "sb": r2((c.iloc[last][k] / px - 1) * 100)}
         track, prev = [], None
         for a, b in zip(ends, ends[1:] + [last]):
             pick = score(a, rule).nlargest(MOMO_N).index
@@ -900,7 +910,8 @@ def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
             prev = pick
         out["rules"][rule] = {
             "hold": [{"s": k, "rk": i + 1, "sc": r2(v), "since": r2(since.get(k)),
-                      "now": r2(now.get(k)), "rkNow": None if k not in rk_now else int(rk_now[k])}
+                      "now": r2(now.get(k)), "rkNow": None if k not in rk_now else int(rk_now[k]),
+                      **bought(k)}
                      for i, (k, v) in enumerate(hold.items())],
             "today": [{"s": k, "rk": i + 1, "sc": r2(v)} for i, (k, v) in enumerate(top_now.items())],
             "in": [k for k in top_now.index if k not in hold.index],
