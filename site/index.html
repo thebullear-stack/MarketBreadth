@@ -281,8 +281,9 @@ footer p{max-width:85ch}
 
 <section class="band tight" id="mpSec" hidden><div class="wrap panel">
   <h2 id="hMp">Momentum portfolio</h2>
-  <p class="sub">The 30 Nifty 200 stocks with the strongest momentum, equal weight, rebuilt once a month at the close of the month's last session. <b>6-month</b> ranks by the last 6 months' return; <b>12-1 month</b> by the return from a year ago to a month ago (skipping the latest month). <b>Current portfolio</b> is what the rule picked at the last month end; <b>If rebalanced today</b> is today's top 30.</p>
+  <p class="sub">The 30 stocks of the chosen index with the strongest momentum, equal weight, rebuilt once a month at the close of the month's last session. <b>6-month</b> ranks by the last 6 months' return; <b>12-1 month</b> by the return from a year ago to a month ago (skipping the latest month). <b>Current portfolio</b> is what the rule picked at the last month end; <b>If rebalanced today</b> is today's top 30.</p>
   <div class="ctrl">
+    <div class="tabs" id="mpUni" role="group" aria-label="Universe"><button type="button" data-mu="n200">Nifty 200</button><button type="button" data-mu="mid150">Midcap 150</button><button type="button" data-mu="small250">Smallcap 250</button><button type="button" data-mu="n500">Nifty 500</button></div>
     <div class="tabs" id="mpRule" role="group" aria-label="Rank by"><button type="button" data-mr="r6">6-month</button><button type="button" data-mr="r12">12-1 month</button></div>
     <div class="tabs" id="mpView" role="group" aria-label="Show"><button type="button" data-mv="hold">Current portfolio</button><button type="button" data-mv="today">If rebalanced today</button></div>
     <label>Capital ₹<input id="mpCap" type="number" min="0" step="10000" inputmode="numeric" placeholder="e.g. 1000000"></label>
@@ -293,7 +294,7 @@ footer p{max-width:85ch}
   <div class="acts"><span class="small" id="mpN"></span><button data-more="mp">Show all</button><button data-csv="mp">Download CSV</button><button data-copy="mp">Copy for TradingView</button><button data-tv="mp">TradingView file</button></div>
   <h3 style="margin:22px 0 6px" id="hMpTr">Track record</h3>
   <div class="scroll"><table id="mpTr"></table></div>
-  <p class="small">Each row: the 30 stocks picked at the close of "From", held to "To", equal weight, against the average Nifty 200 stock. Uses <b>today's</b> Nifty 200 members for past months, so stocks that dropped out of the index are missing and the record looks better than reality; no costs or tax (monthly rebalancing turns over about 4× a year, and gains held under a year are taxed as short-term). A check on the rule, not a promise.</p>
+  <p class="small">Each row: the 30 stocks picked at the close of "From", held to "To", equal weight, against the average stock of the same index. Uses <b>today's</b> index members for past months, so stocks that dropped out of the index are missing and the record looks better than reality; no costs or tax (monthly rebalancing turns over about 4× a year, and gains held under a year are taxed as short-term). A check on the rule, not a promise.</p>
 </div></section>
 
 <section class="band tight" id="compass"><div class="wrap panel">
@@ -496,17 +497,20 @@ function rotation(){
   $('hRot').textContent=`Sector rotation: ${I.filter(g=>g.q==='lead').length} leading, ${I.filter(g=>g.q==='gain').length} gaining momentum${L[0]?` · strongest: ${L[0].k}`:''}`;
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-ri]');if(!t)return;indPick=t.dataset.ri;full.indp=false;industries();rotation();$('indP').scrollIntoView({behavior:'smooth',block:'start'})});
-// Momentum portfolio (data/momentum.json from build.py): Nifty 200 top 30, monthly.
-let MP=null,mpRule=store.get('mpRule','r6'),mpView=store.get('mpView','hold'),mpSel=null,mpJump=false;
+// Momentum portfolio (data/momentum.json from build.py): top 30 of Nifty 200 / Midcap 150 / Smallcap 250 / Nifty 500, monthly.
+let MP=null,mpUni=store.get('mpUni','n200'),mpRule=store.get('mpRule','r6'),mpView=store.get('mpView','hold'),mpSel=null,mpJump=false;
 function mpDraw(){
-  if(!MP||!MP.rules||!MP.rules[mpRule]){$('mpSec').hidden=true;return}
+  const U=MP&&(MP.u?(MP.u[mpUni]||MP.u.n200||Object.values(MP.u)[0]):{name:'Nifty 200',...MP});
+  if(!U||!U.rules||!U.rules[mpRule]){$('mpSec').hidden=true;return}
+  const UN=U.name;
+  document.querySelectorAll('#mpUni button').forEach(b=>{b.hidden=!!MP.u&&!MP.u[b.dataset.mu];b.setAttribute('aria-pressed',b.dataset.mu===mpUni||(!MP.u&&b.dataset.mu==='n200'))});
   $('mpSec').hidden=false;
-  const R=MP.rules[mpRule],N=MP.n,by=new Map(ST().map(s=>[s.symbol,s])),cap=+$('mpCap').value||0;
+  const R=U.rules[mpRule],N=MP.n,by=new Map(ST().map(s=>[s.symbol,s])),cap=+$('mpCap').value||0;
   store.set('mpCap',$('mpCap').value);
   document.querySelectorAll('#mpRule button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mr===mpRule));
   document.querySelectorAll('#mpView button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mv===mpView));
   const lab=mpRule==='r6'?'6-month':'12-1 month',held=new Set(R.hold.map(h=>h.s)),hold=mpView==='hold';
-  const mon=d=>fd(d,{month:'long'}),reb=fd(MP.rebal,{day:'numeric',month:'short',year:'numeric'});
+  const mon=d=>fd(d,{month:'long'}),reb=fd(U.rebal,{day:'numeric',month:'short',year:'numeric'});
   const rows=(hold?R.hold:R.today).map(h=>{const st=by.get(h.s)||{symbol:h.s,name:h.s,industry:'–'};
     const hb=hold?h:(R.hold.find(x=>x.s===h.s)||{});
     return {...st,...h,bd:hb.bd,bp:hb.bp,sb:hb.sb,mo:hb.mo,qty:cap&&st.close?Math.floor(cap/N/st.close):null}});
@@ -520,14 +524,14 @@ function mpDraw(){
   table('mpT',cols,rows,'mp');
   if(mpSel){const tr=[...$('mpT').tBodies[0].rows].find(t=>t.cells[1]&&t.cells[1].textContent.trim().split(' ')[0]===mpSel);
     if(tr){tr.classList.add('selrow');if(mpJump){mpJump=false;tr.scrollIntoView({behavior:'smooth',block:'center'})}}}
-  $('hMp').textContent=`Momentum portfolio: Nifty 200 top ${N} (${lab})`;
-  $('mpSum').innerHTML=`Set at the close of <b>${esc(reb)}</b>. Since then the ${N} stocks are <b>${sg(R.since,1)}%</b> on average, the average Nifty 200 stock <b>${sg(R.benchSince,1)}%</b>. Next rebalance: close of the last session of <b>${esc(mon(MP.asOf))}</b>.${cap?` Capital ₹${nf(cap,0)} → about ₹${nf(cap/N,0)} a stock.`:''}`;
+  $('hMp').textContent=`Momentum portfolio: ${UN} top ${N} (${lab})`;
+  $('mpSum').innerHTML=`Set at the close of <b>${esc(reb)}</b>. Since then the ${N} stocks are <b>${sg(R.since,1)}%</b> on average, the average ${esc(UN)} stock <b>${sg(R.benchSince,1)}%</b>. Next rebalance: close of the last session of <b>${esc(mon(MP.asOf))}</b>.${cap?` Capital ₹${nf(cap,0)} → about ₹${nf(cap/N,0)} a stock.`:''}`;
   const chips=(L,cls,v)=>L.length?L.map(k=>`<button type="button" class="chip ${cls}" data-mpk="${esc(k)}" data-mpv="${v}" aria-pressed="${k===mpSel}" title="Show ${esc(k)} in the table">${esc(k)}</button>`).join(''):'<span class="small">None</span>';
   $('mpChg').innerHTML=`<div><h3>If rebalanced today: buy (${R.in.length})</h3>${chips(R.in,'up','today')}</div><div><h3>If rebalanced today: sell (${R.out.length})</h3>${chips(R.out,'dn','hold')}</div>`;
-  $('mpN').textContent=`${rows.length} stocks · ${MP.members} of ${MP.listed} Nifty 200 members priced`;
+  $('mpN').textContent=`${rows.length} stocks · ${U.members} of ${U.listed} ${UN} members priced`;
   let cp=1,cb=1;const T=R.track.map(t=>{cp*=1+(t.p??0)/100;cb*=1+(t.b??0)/100;return t});
-  $('hMpTr').textContent=`Track record: ${sg((cp-1)*100,1)}% vs ${sg((cb-1)*100,1)}% for the average Nifty 200 stock since ${fd(T[0].from,{month:'short',year:'numeric'})}`;
-  $('mpTr').innerHTML=`<thead><tr><th class="l">From</th><th class="l">To</th><th>Portfolio</th><th>Avg Nifty 200 stock</th><th>Difference</th><th title="How many of the 30 were new at the start of the period">Names changed</th></tr></thead><tbody>${[...T].reverse().map(t=>`<tr><td class="l">${esc(fd(t.from,{day:'numeric',month:'short',year:'2-digit'}))}</td><td class="l">${t.m==='now'?'today':esc(fd(t.to,{day:'numeric',month:'short',year:'2-digit'}))}</td><td>${pc(t.p)}</td><td>${pc(t.b)}</td><td>${t.p==null||t.b==null?'–':pc(t.p-t.b)}</td><td>${t.new??'–'}</td></tr>`).join('')}</tbody>`;
+  $('hMpTr').textContent=`Track record: ${sg((cp-1)*100,1)}% vs ${sg((cb-1)*100,1)}% for the average ${UN} stock since ${fd(T[0].from,{month:'short',year:'numeric'})}`;
+  $('mpTr').innerHTML=`<thead><tr><th class="l">From</th><th class="l">To</th><th>Portfolio</th><th>Avg ${esc(UN)} stock</th><th>Difference</th><th title="How many of the 30 were new at the start of the period">Names changed</th></tr></thead><tbody>${[...T].reverse().map(t=>`<tr><td class="l">${esc(fd(t.from,{day:'numeric',month:'short',year:'2-digit'}))}</td><td class="l">${t.m==='now'?'today':esc(fd(t.to,{day:'numeric',month:'short',year:'2-digit'}))}</td><td>${pc(t.p)}</td><td>${pc(t.b)}</td><td>${t.p==null||t.b==null?'–':pc(t.p-t.b)}</td><td>${t.new??'–'}</td></tr>`).join('')}</tbody>`;
 }
 $('mpCap').value=store.get('mpCap','');$('mpCap').addEventListener('input',()=>{full.mp=false;mpDraw()});
 function months(){
@@ -760,6 +764,7 @@ document.addEventListener('click',e=>{
   if(d.tv)download(`${d.tv}-watchlist-${stamp()}.txt`,tvList(lists[d.tv]),'text/plain');
   if(d.tvg)download(`${d.tvg}-by-industry-${stamp()}.txt`,tvGrouped(lists[d.tvg]),'text/plain');
   if(d.more){full[d.more]=!full[d.more];redraw[d.more]()}
+  if(d.mu){mpUni=d.mu;mpSel=null;store.set('mpUni',mpUni);full.mp=false;mpDraw()}
   if(d.mr){mpRule=d.mr;mpSel=null;store.set('mpRule',mpRule);mpDraw()}
   if(d.mv){mpView=d.mv;mpSel=null;store.set('mpView',mpView);mpDraw()}
   if(d.mpk){mpSel=mpSel===d.mpk?null:d.mpk;mpView=d.mpv;mpJump=!!mpSel;store.set('mpView',mpView);mpDraw()}

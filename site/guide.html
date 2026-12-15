@@ -247,7 +247,15 @@ footer{font-size:14px;color:var(--mute)}
 
 <section class="entry" id="momo30">
   <h2>Momentum portfolio</h2>
-  <p>A simple, rules-only portfolio: the <b>30 Nifty 200 stocks with the strongest momentum</b>, equal weight, rebuilt once a month at the close of the month's last session. Nothing else is judged: no charts, no news.</p>
+  <p>A simple, rules-only portfolio: the <b>30 stocks of an index with the strongest momentum</b>, equal weight, rebuilt once a month at the close of the month's last session. Nothing else is judged: no charts, no news.</p>
+  <p><b>Universe</b> buttons pick the index the 30 are chosen from; each has its own portfolio, buy/sell lists, buy prices and track record:</p>
+  <ul>
+    <li><b>Nifty 200</b>: the 100 largest companies plus the 100 largest midcaps. Calmest of the four; the default, and the one the Telegram month-end reminder uses.</li>
+    <li><b>Midcap 150</b>: overlaps a lot with Nifty 200 (its top 100 are in both), adds the smaller midcaps.</li>
+    <li><b>Smallcap 250</b>: a different pool. Momentum has paid most here historically, but falls are deepest (40%+ in a bad year), trading costs are higher and many stocks are thin.</li>
+    <li><b>Nifty 500</b>: everything above together; in strong markets the top 30 is usually dominated by small and midcaps.</li>
+  </ul>
+  <p>The track record uses today's members, which flatters smaller indices most: stocks that were demoted, delisted or collapsed out of the Smallcap 250 are missing from the past months.</p>
   <ul>
     <li><b>6-month</b> ranks by the last 6 months' (125 sessions') return.</li>
     <li><b>12-1 month</b> ranks by the return from a year ago to a month ago. Skipping the latest month avoids buying stocks right after a short burst, which often pull back.</li>

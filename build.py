@@ -848,20 +848,39 @@ def to_records(df: pd.DataFrame) -> list[dict]:
     return recs
 
 
-# Momentum portfolio: the 30 Nifty 200 stocks with the best momentum, rebuilt at each month end.
+# Momentum portfolio: the 30 stocks of an index with the best momentum, rebuilt at each month end.
 # Two rankings: 6-month return, and 12-1 month (the year's return without the latest month).
-NIFTY200 = f"{NSE}/content/indices/ind_nifty200list.csv"
+# One portfolio per universe; Nifty 200 is also copied to the top level (Telegram reminder).
+MOMO_UNIVERSES = {
+    "n200": ("Nifty 200", f"{NSE}/content/indices/ind_nifty200list.csv"),
+    "mid150": ("Nifty Midcap 150", f"{NSE}/content/indices/ind_niftymidcap150list.csv"),
+    "small250": ("Nifty Smallcap 250", f"{NSE}/content/indices/ind_niftysmallcap250list.csv"),
+    "n500": ("Nifty 500", f"{NSE}/content/indices/ind_nifty500list.csv"),
+}
 MOMO_N = 30
 MOMO_RULES = {"r6": (0, 125), "r12": (21, 252)}   # (skip sessions, look-back sessions)
 MOMO_TRACK = 12                                   # months of track record
 
 
 def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
-    try:
-        mem = pd.read_csv(io.StringIO(get(NIFTY200).text))["Symbol"].str.strip().tolist()
-    except Exception as e:
-        print(f"  Nifty 200 list unavailable: {e}")
+    out = {"asOf": as_of, "n": MOMO_N, "u": {}}
+    for key, (name, url) in MOMO_UNIVERSES.items():
+        try:
+            mem = pd.read_csv(io.StringIO(get(url).text))["Symbol"].str.strip().tolist()
+            u = _momo_universe(p, mem)
+        except Exception as e:
+            print(f"  momentum {name} failed: {e}")
+            continue
+        if u:
+            out["u"][key] = {"name": name, **u}
+    if not out["u"]:
         return None
+    first = out["u"].get("n200") or next(iter(out["u"].values()))
+    out.update({k: first[k] for k in ("listed", "members", "rebal", "rules")})
+    return out
+
+
+def _momo_universe(p: dict[str, pd.DataFrame], mem: list[str]) -> dict | None:
     c = p["close"]
     syms = [x for x in mem if x in c.columns]
     c = c[syms].ffill(limit=5)
@@ -880,8 +899,7 @@ def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
         return ((c.iloc[b][list(names)] / c.iloc[a][list(names)] - 1) * 100).dropna()
 
     r2 = lambda v: None if pd.isna(v) else round(float(v), 2)
-    out = {"asOf": as_of, "listed": len(mem), "members": len(syms), "n": MOMO_N,
-           "rebal": str(idx[ends[-1]].date()), "rules": {}}
+    out = {"listed": len(mem), "members": len(syms), "rebal": str(idx[ends[-1]].date()), "rules": {}}
     for rule in MOMO_RULES:
         at = score(ends[-1], rule)
         hold = at.nlargest(MOMO_N)
@@ -1041,8 +1059,9 @@ def main() -> None:
         mp = momentum_portfolio(p, meta["asOf"])
         if mp:
             (OUT / "momentum.json").write_text(json.dumps(mp, separators=(",", ":")))
-            print(f"  momentum portfolio: rebalance {mp['rebal']}, {mp['members']} members, "
-                  f"6M in/out {len(mp['rules']['r6']['in'])}/{len(mp['rules']['r6']['out'])}")
+            print(f"  momentum portfolio: rebalance {mp['rebal']}, " + ", ".join(
+                f"{u['name']} {u['members']}/{u['listed']} in/out {len(u['rules']['r6']['in'])}/{len(u['rules']['r6']['out'])}"
+                for u in mp["u"].values()))
     except Exception as e:                       # optional panel: never block the site
         print(f"  momentum portfolio failed: {e}")
     try:
