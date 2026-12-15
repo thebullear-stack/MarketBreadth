@@ -136,7 +136,7 @@ def main() -> int:
         return 0
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
-        print("Telegram secrets not set: nothing sent.")
+        print("::warning::Telegram secrets not set (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID): nothing sent.")
         return 0
     # Send once per trading day: only when the data is newer than the last summary sent (a holiday,
     # a failed update or a second run the same evening sends nothing) and at most 2 days old.
@@ -158,9 +158,9 @@ def main() -> int:
                       json={"chat_id": chat, "text": text, "parse_mode": "HTML",
                             "disable_web_page_preview": True})
     if not r.ok:
-        print(f"Telegram refused the message: {r.status_code} {r.text[:300]}")
+        print(f"::warning::Telegram refused the message: {r.status_code} {r.text[:300]}")
         return 1
-    print("Summary sent to Telegram.")
+    print("::notice::Summary sent to Telegram.")
     if "--force" not in sys.argv:
         marker.write_text(json.dumps({"lastSent": as_of}), encoding="utf-8")
     return 0
