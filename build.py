@@ -848,6 +848,69 @@ def to_records(df: pd.DataFrame) -> list[dict]:
     return recs
 
 
+# Momentum portfolio: the 30 Nifty 200 stocks with the best momentum, rebuilt at each month end.
+# Two rankings: 6-month return, and 12-1 month (the year's return without the latest month).
+NIFTY200 = f"{NSE}/content/indices/ind_nifty200list.csv"
+MOMO_N = 30
+MOMO_RULES = {"r6": (0, 125), "r12": (21, 252)}   # (skip sessions, look-back sessions)
+MOMO_TRACK = 12                                   # months of track record
+
+
+def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
+    try:
+        mem = pd.read_csv(io.StringIO(get(NIFTY200).text))["Symbol"].str.strip().tolist()
+    except Exception as e:
+        print(f"  Nifty 200 list unavailable: {e}")
+        return None
+    c = p["close"]
+    syms = [x for x in mem if x in c.columns]
+    c = c[syms].ffill(limit=5)
+    idx, last = c.index, len(c.index) - 1
+    # Month ends = last session of each completed month (the next session is in another month).
+    ends = [k for k in range(len(idx) - 1) if idx[k].month != idx[k + 1].month and k >= 252]
+    if not ends:
+        return None
+    ends = ends[-(MOMO_TRACK + 1):]
+
+    def score(i: int, rule: str) -> pd.Series:
+        skip, back = MOMO_RULES[rule]
+        return ((c.iloc[i - skip] / c.iloc[i - back] - 1) * 100).dropna()
+
+    def ret(a: int, b: int, names) -> pd.Series:
+        return ((c.iloc[b][list(names)] / c.iloc[a][list(names)] - 1) * 100).dropna()
+
+    r2 = lambda v: None if pd.isna(v) else round(float(v), 2)
+    out = {"asOf": as_of, "listed": len(mem), "members": len(syms), "n": MOMO_N,
+           "rebal": str(idx[ends[-1]].date()), "rules": {}}
+    for rule in MOMO_RULES:
+        at = score(ends[-1], rule)
+        hold = at.nlargest(MOMO_N)
+        now = score(last, rule)
+        rk_now = now.rank(ascending=False, method="first")
+        top_now = now.nlargest(MOMO_N)
+        since = ret(ends[-1], last, hold.index)
+        track, prev = [], None
+        for a, b in zip(ends, ends[1:] + [last]):
+            pick = score(a, rule).nlargest(MOMO_N).index
+            pr, br = ret(a, b, pick), ret(a, b, syms)
+            track.append({"m": idx[b].strftime("%Y-%m") if b != last else "now",
+                          "from": str(idx[a].date()), "to": str(idx[b].date()),
+                          "p": r2(pr.mean()), "b": r2(br.mean()),
+                          "new": None if prev is None else int(len(set(pick) - set(prev)))})
+            prev = pick
+        out["rules"][rule] = {
+            "hold": [{"s": k, "rk": i + 1, "sc": r2(v), "since": r2(since.get(k)),
+                      "now": r2(now.get(k)), "rkNow": None if k not in rk_now else int(rk_now[k])}
+                     for i, (k, v) in enumerate(hold.items())],
+            "today": [{"s": k, "rk": i + 1, "sc": r2(v)} for i, (k, v) in enumerate(top_now.items())],
+            "in": [k for k in top_now.index if k not in hold.index],
+            "out": [k for k in hold.index if k not in top_now.index],
+            "since": r2(since.mean()), "benchSince": r2(ret(ends[-1], last, syms).mean()),
+            "track": track,
+        }
+    return out
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     print("Universe...")
@@ -960,6 +1023,14 @@ def main() -> None:
     (OUT / "stocks.json").write_text(json.dumps(
         {"meta": meta, "stocks": to_records(stocks), "industries": to_records(inds)},
         separators=(",", ":")))
+    try:
+        mp = momentum_portfolio(p, meta["asOf"])
+        if mp:
+            (OUT / "momentum.json").write_text(json.dumps(mp, separators=(",", ":")))
+            print(f"  momentum portfolio: rebalance {mp['rebal']}, {mp['members']} members, "
+                  f"6M in/out {len(mp['rules']['r6']['in'])}/{len(mp['rules']['r6']['out'])}")
+    except Exception as e:                       # optional panel: never block the site
+        print(f"  momentum portfolio failed: {e}")
     try:
         build_refs({k: v[list_syms] for k, v in p.items()}, stocks, uni, meta["asOf"])
     except Exception as e:                       # the live version is optional: never block the site
