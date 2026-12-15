@@ -3,6 +3,8 @@
 Runs in GitHub Actions after build.py. Needs two repository secrets:
   TELEGRAM_BOT_TOKEN  from @BotFather
   TELEGRAM_CHAT_ID    your chat id (or a channel / group id)
+Optional NVIDIA_API_KEY adds a 3-4 line AI summary (Nemotron 3 Ultra); without it, or if the
+call fails, the message is sent without it.
 Skips quietly when they are missing, or when the data is not from today (holiday, failed update).
 
 Local test without sending:  python notify.py --dry
@@ -31,8 +33,8 @@ def e(x) -> str:
 def sg(v, d=1) -> str:
     if v is None:
         return "–"
-    r = round(float(v), d)
-    return f"{'+' if r > 0 else ''}{r:.{d}f}".replace("-0.0", "0.0")
+    r = round(float(v), d) or 0.0                 # no "-0.00"
+    return f"{'+' if r > 0 else ''}{r:.{d}f}"
 
 
 def names(rows, label=lambda r: r["symbol"]) -> str:
@@ -125,7 +127,54 @@ def build_message() -> tuple[str, str]:
     lines += momentum_lines(L["date"], days[-2]["date"] if len(days) > 1 else None)
     lines += ["", f'<a href="{SITE}">Open the dashboard</a>',
               "<i>Market information, not investment advice.</i>"]
+    note = ai_note(lines, days, idx)
+    if note:
+        lines[2:2] = ["", f"<i>{e(note)}</i>", "<i>(AI summary, Nemotron 3 Ultra)</i>"]
     return "\n".join(lines), L["date"]
+
+
+AI_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+AI_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+AI_PROMPT = (
+    "You write a short evening note on Indian stock market breadth for a swing trader. "
+    "Use ONLY the figures given; never invent numbers, news or reasons. "
+    "Write 3 or 4 short plain sentences, no headings, no bullet points, no emojis, under 80 words. "
+    "Say what breadth shows today, how it changed over recent sessions, and anything that does not "
+    "fit (e.g. index up while most stocks fall, more new lows than highs). "
+    "Do not name individual stocks and do not give buy/sell advice or predictions."
+)
+
+
+def ai_note(lines, days, idx) -> str | None:
+    """3-4 plain lines from Nemotron 3 Ultra (NVIDIA API). None if no key or anything fails:
+    the Telegram message then goes out without it."""
+    key = os.environ.get("NVIDIA_API_KEY")
+    if not key:
+        return None
+    import re
+    facts = [re.sub(r"<[^>]+>", "", l) for l in lines if l and "Setup scanner" not in l]
+    facts = [html.unescape(f) for f in facts]
+    pts = days[-21::5]                             # today and 5, 10, 15, 20 sessions back
+    hist = ", ".join(f"{(len(pts) - 1 - i) * 5} sessions ago {d['pct50']:.1f}%"
+                     for i, d in enumerate(pts[:-1]))
+    facts.append(f"% above 50-day: today {pts[-1]['pct50']:.1f}%; {hist}")
+    facts.append(f"Advancers / decliners today: {days[-1]['adv']} / {days[-1]['dec']}")
+    if idx.get("niftyFromHigh") is not None:
+        facts.append(f"Nifty is {idx['niftyFromHigh']}% from its high and {idx.get('niftyVs50')}% "
+                     "above its 50-day average")
+    try:
+        r = requests.post(AI_URL, timeout=90, headers={"Authorization": f"Bearer {key}"}, json={
+            "model": AI_MODEL, "temperature": 0.4, "max_tokens": 400,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [{"role": "system", "content": AI_PROMPT},
+                         {"role": "user", "content": "\n".join(facts)}]})
+        r.raise_for_status()
+        text = (r.json()["choices"][0]["message"]["content"] or "").strip()
+    except Exception as ex:                       # never print the key or the response body
+        print(f"AI summary skipped: {type(ex).__name__}")
+        return None
+    text = " ".join(text.split())                  # one paragraph
+    return text[:700] if len(text) > 40 else None
 
 
 def main() -> int:
