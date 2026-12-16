@@ -136,7 +136,7 @@ th{font-weight:500;color:var(--mute);font-size:13px}
 .mpChg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}.mpChg>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}.mpChg h3{font-size:13px;margin:0 0 6px;font-weight:600}
 .mpChg .chip{min-height:32px;margin:2px 6px 2px 0;padding:2px 10px;border-radius:16px;font-size:13px;font-weight:600}.mpChg .chip[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:var(--acc);color:var(--ink)}
 .mpHW{position:relative;height:300px;margin:6px 0 4px}.mpHW>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
-#mpCmp td,#mpCmp th{padding:6px 10px}#mpCmp tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#mpCmp tbody tr{cursor:pointer}
+#mpCmp td,#mpCmp th{padding:6px 10px}.mpYr{margin-top:12px}.mpYr td,.mpYr th{padding:4px 7px;font-size:13px}.mpHcash{fill:color-mix(in srgb,var(--dn) 9%,transparent)}#mpCmp tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#mpCmp tbody tr{cursor:pointer}
 #mpT tr.selrow td{background:color-mix(in srgb,var(--acc) 12%,transparent)}#mpT tr.selrow td:first-child{box-shadow:inset 3px 0 var(--acc)}@media(max-width:600px){.mpChg{grid-template-columns:1fr}}
 .rotW{max-width:760px;margin:0 auto 14px}#rotC{width:100%;height:auto;display:block;overflow:visible}
 #rotC text{font-size:11px;fill:var(--mute)}#rotC .ql{font-size:12px;font-weight:600;fill:var(--ink)}#rotC .ax{stroke:var(--mute);stroke-width:1}
@@ -340,11 +340,14 @@ footer p{max-width:85ch}
   <div class="scroll" id="mpTW"><table id="mpT"></table></div>
   <div class="acts" id="mpActs"><span class="small" id="mpN"></span><button data-more="mp">Show all</button><button data-csv="mp">Download CSV</button><button data-copy="mp">Copy for TradingView</button><button data-tv="mp">TradingView file</button></div>
   <h3 style="margin:22px 0 6px" id="hMpH">History</h3>
-  <div class="mpHW"><svg id="mpHC" role="img" aria-label="Growth of the momentum portfolio against the average stock"></svg></div>
-  <div class="legend"><span><i class="sw" style="background:var(--acc)"></i>Portfolio</span><span><i class="sw" style="background:var(--mute)"></i>Average stock of the index</span></div>
+  <div class="ctrl"><div class="tabs" id="mpSpan" role="group" aria-label="Period"><button type="button" data-ms="6y">Last 6 years</button><button type="button" data-ms="20y">20 years (2007–26)</button></div>
+    <div class="tabs" id="mpFlB" role="group" aria-label="Market filter"><button type="button" data-mf="1">With market filter</button><button type="button" data-mf="0">Always invested</button></div></div>
+  <div class="mpHW"><svg id="mpHC" role="img" aria-label="Growth of the momentum portfolio against the average stock and the Nifty 50"></svg></div>
+  <div class="legend"><span><i class="sw" style="background:var(--acc)"></i>Portfolio</span><span><i class="sw" style="background:var(--mute)"></i>Average stock of the index</span><span><i class="sw" style="background:var(--ink)"></i>Nifty 50</span><span id="mpCashL"><i class="sw" style="background:color-mix(in srgb,var(--dn) 16%,transparent)"></i>Filter in cash</span></div>
   <p class="readout" id="mpHR"></p>
   <div class="scroll"><table id="mpCmp"></table></div>
-  <p class="small">Growth of ₹1 lakh, rebuilt at every month end, log scale (equal distances = equal % moves). Worst fall is measured at month ends, so falls inside a month were deeper. No costs: each rebalance swaps the share of names shown under "Names changed a month", and costs about 0.5% of that swap (buy + sell) on large caps, about 1% on small caps. Today's index members are used for the whole history, so these figures are too high, most of all for Smallcap 250. Click a row to switch size.</p>
+  <div class="scroll"><table id="mpYr" class="mpYr"></table></div>
+  <p class="small" id="mpHN"></p>
   <h3 style="margin:22px 0 6px" id="hMpTr">Track record</h3>
   <div class="scroll"><table id="mpTr"></table></div>
   <p class="small">Each row: the stocks picked at the close of "From", held to "To", equal weight, against the average stock of the same index. Uses <b>today's</b> index members for past months, so stocks that dropped out of the index are missing and the record looks better than reality; no costs or tax (monthly rebalancing turns over about 4× a year, and gains held under a year are taxed as short-term). A check on the rule, not a promise.</p>
@@ -611,37 +614,52 @@ function mpFilter(U,reb){
 // Rules for the chosen size: 30 lives in U.rules (notify.py reads it), the others in U.byN.
 const mpSizes=()=>MP&&MP.sizes||[30];
 function mpRules(U,n){return n===(MP.n||30)?U.rules:(U.byN&&U.byN[n])||null}
-function mpStats(h){ // monthly % returns -> growth path, CAGR, worst month-end fall, worst month
-  let v=1,pk=1,dd=0;const g=[1];h.forEach(x=>{v*=1+(x??0)/100;pk=Math.max(pk,v);dd=Math.min(dd,v/pk-1);g.push(v)});
-  return {g,cagr:(v**(12/Math.max(h.length,1))-1)*100,dd:dd*100,wm:Math.min(...h.map(x=>x??0))};
+let mpSpan=store.get('mpSpan','6y'),mpFl=store.get('mpFl',1),LONG=null,longP=null;
+function mpStats(h){ // monthly % returns -> growth path, CAGR, worst month-end fall, longest months below a peak, worst month
+  let v=1,pk=1,dd=0,uw=0,run=0;const g=[1];h.forEach(x=>{v*=1+(x??0)/100;if(v>=pk){pk=v;run=0}else{run++;uw=Math.max(uw,run)}dd=Math.min(dd,v/pk-1);g.push(v)});
+  return {g,cagr:(v**(12/Math.max(h.length,1))-1)*100,dd:dd*100,uw,wm:Math.min(...h.map(x=>x??0))};
 }
-function mpHist(U,R,N){
-  const s=$('mpHC'),D=U.histD;if(!D||!R.hist){$('hMpH').hidden=s.parentNode.hidden=true;return}
-  const W=s.clientWidth,H=s.clientHeight,narrow=W<520,m={l:narrow?44:54,r:narrow?52:70,t:12,b:26};
-  const P=mpStats(R.hist),B=mpStats(U.histB),n=P.g.length;
-  const t0=new Date(Date.parse(D[0])-20*864e5).toISOString().slice(0,10),dates=[t0,...D];
-  const lo=Math.log(Math.min(...P.g,...B.g)*0.92),hi=Math.log(Math.max(...P.g,...B.g)*1.08);
+function mpYears(h,d){const o={};h.forEach((x,i)=>{const y=d[i].slice(0,4);o[y]=(o[y]??1)*(1+(x??0)/100)});return o}
+function mpHist(U0,R,N){
+  const s=$('mpHC'),long=mpSpan==='20y';
+  if(long&&!LONG){if(!longP)longP=fetch('data/momentum_long.json').then(r=>r.ok?r.json():null).then(j=>{LONG=j||{};mpDraw()}).catch(()=>{LONG={};mpDraw()});return}
+  const F=long?LONG:MP.fair,U=F&&F.u&&F.u[mpUni],Rr=U&&U[mpRule]&&U[mpRule][N];
+  const box=[$('hMpH'),$('mpSpan').parentNode,s.parentNode,$('mpHR'),$('mpCmp'),$('mpYr'),$('mpHN'),s.parentNode.nextElementSibling];
+  if(!Rr){box.forEach(e=>e.hidden=true);return}box.forEach(e=>e.hidden=false);
+  document.querySelectorAll('#mpSpan button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ms===mpSpan));
+  document.querySelectorAll('#mpFlB button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.mf===+mpFl));
+  $('mpCashL').hidden=!+mpFl;
+  const key=+mpFl?'f':'a',D=F.d,W=s.clientWidth,H=s.clientHeight,narrow=W<520,m={l:narrow?46:56,r:narrow?52:70,t:12,b:26};
+  const P=mpStats(Rr[key]),B=mpStats(U.avg),NI=mpStats(F.nifty),n=P.g.length;
+  const t0=new Date(Date.parse(D[0])-35*864e5).toISOString().slice(0,10),dates=[t0,...D];
+  const all=[...P.g,...B.g,...NI.g],lo=Math.log(Math.min(...all)*0.9),hi=Math.log(Math.max(...all)*1.1);
   const x=i=>m.l+i*(W-m.l-m.r)/(n-1),y=v=>m.t+(hi-Math.log(v))/(hi-lo)*(H-m.t-m.b);
   let g='';
-  [0.5,0.75,1,1.5,2,3,5,7.5,10,15,20,30,50,75,100].filter(v=>Math.log(v)>lo&&Math.log(v)<hi).forEach(v=>{g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)" ${v===1?'stroke-dasharray="4 4"':''}/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end">₹${nf(v,v<1?2:v<10?1:0)}L</text>`});
-  const pl=(G,c,w)=>`<polyline points="${G.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
-  g+=pl(B.g,'var(--mute)',1.6)+pl(P.g,'var(--acc)',2.2);
-  [[P.g,'var(--acc)'],[B.g,'var(--mute)']].forEach(([G,c])=>{const v=G[n-1];g+=`<circle cx="${x(n-1)}" cy="${y(v)}" r="3.5" fill="${c}"/><text x="${x(n-1)+6}" y="${y(v)+4}" style="fill:var(--ink)">₹${nf(v,1)}L</text>`});
-  let yr='';for(let i=0;i<n;i++){const Y=dates[i].slice(0,4);if(Y!==yr&&(i===0||dates[i].slice(5,7)==='01')){if(i>0||narrow===false)g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${Y}</text>`;yr=Y}}
+  if(+mpFl)F.inv.forEach((v,i)=>{if(!v)g+=`<rect class="mpHcash" x="${x(i)}" y="${m.t}" width="${(W-m.l-m.r)/(n-1)+0.5}" height="${H-m.t-m.b}"/>`});
+  [0.25,0.5,0.75,1,1.5,2,3,5,7.5,10,15,20,30,50,75,100,150,200,300,500].filter(v=>Math.log(v)>lo&&Math.log(v)<hi).forEach(v=>{g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)" ${v===1?'stroke-dasharray="4 4"':''}/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end">₹${nf(v,v<1?2:v<10?1:0)}L</text>`});
+  const pl=(G,c,w,da)=>`<polyline points="${G.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" ${da?'stroke-dasharray="5 4"':''}/>`;
+  g+=pl(NI.g,'var(--ink)',1.3,1)+pl(B.g,'var(--mute)',1.6)+pl(P.g,'var(--acc)',2.2);
+  [[P.g,'var(--acc)'],[B.g,'var(--mute)'],[NI.g,'var(--ink)']].forEach(([G,c])=>{const v=G[n-1];g+=`<circle cx="${x(n-1)}" cy="${y(v)}" r="3" fill="${c}"/><text x="${x(n-1)+6}" y="${y(v)+4}" style="fill:var(--ink)">₹${nf(v,v<10?1:0)}L</text>`});
+  const every=long?(narrow?5:2):1;let yr='';
+  for(let i=1;i<n;i++){const Y=dates[i].slice(0,4);if(Y!==yr&&dates[i].slice(5,7)==='01'){yr=Y;if(+Y%every===0)g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${narrow&&!long?"'"+Y.slice(2):Y}</text>`}}
   g+=`<line id="mpCx" y1="${m.t}" y2="${H-m.b}" stroke="var(--ink)" stroke-opacity=".5" visibility="hidden"/><rect id="mpHit" x="${m.l}" y="0" width="${W-m.l-m.r}" height="${H}" fill="transparent"/>`;
   s.innerHTML=g;
-  const yrs=R.hist.length/12,base=`₹1 lakh put in at the end of <b>${esc(fd(D[0],{month:'short',year:'numeric'}))}</b> grew to <b>₹${nf(P.g[n-1],1)} lakh</b> with the top ${N} (<b>${sg(P.cagr,1)}%</b> a year, worst fall <b class="dn">${nf(P.dd,0)}%</b>), against ₹${nf(B.g[n-1],1)} lakh for the average stock (${sg(B.cagr,1)}% a year, worst fall ${nf(B.dd,0)}%) over ${nf(yrs,1)} years.`;
+  const yrs=(n-1)/12,UN=MP.u[mpUni]?MP.u[mpUni].name:mpUni,lab=mpRule==='r6'?'6-month':'12-1 month';
+  const base=`₹1 lakh at the end of <b>${esc(fd(t0,{month:'short',year:'numeric'}))}</b> → <b>₹${nf(P.g[n-1],1)} lakh</b> with the top ${N} (<b>${sg(P.cagr,1)}%</b> a year, worst fall <b class="dn">${nf(P.dd,0)}%</b>, longest below an old high <b>${P.uw} months</b>) · average stock ₹${nf(B.g[n-1],1)} lakh (${sg(B.cagr,1)}% a year, worst fall ${nf(B.dd,0)}%) · Nifty 50 ₹${nf(NI.g[n-1],1)} lakh (${sg(NI.cagr,1)}%) over ${nf(yrs,1)} years, after costs.`;
   $('mpHR').innerHTML=base;
   const cx=s.querySelector('#mpCx');
   s.querySelector('#mpHit').addEventListener('pointermove',e=>{const r=s.getBoundingClientRect();let i=Math.round((e.clientX-r.left-m.l)/((W-m.l-m.r)/(n-1)));i=Math.max(0,Math.min(n-1,i));
     cx.setAttribute('x1',x(i));cx.setAttribute('x2',x(i));cx.setAttribute('visibility','visible');
-    $('mpHR').innerHTML=i===0?base:`<b>${esc(fd(dates[i],{day:'numeric',month:'short',year:'numeric'}))}</b> · portfolio ₹${nf(P.g[i],2)} lakh (that month ${pc(R.hist[i-1])}) · average stock ₹${nf(B.g[i],2)} lakh (${pc(U.histB[i-1])})`});
+    $('mpHR').innerHTML=i===0?base:`<b>${esc(fd(dates[i],{day:'numeric',month:'short',year:'numeric'}))}</b> · portfolio ₹${nf(P.g[i],2)} lakh (month ${pc(Rr[key][i-1])}${+mpFl&&!F.inv[i-1]?', in cash':''}) · average stock ₹${nf(B.g[i],2)} lakh (${pc(U.avg[i-1])}) · Nifty 50 ₹${nf(NI.g[i],2)} lakh (${pc(F.nifty[i-1])})`});
   s.querySelector('#mpHit').addEventListener('pointerleave',()=>{cx.setAttribute('visibility','hidden');$('mpHR').innerHTML=base});
-  // all sizes side by side, same index and ranking
-  const C=mpSizes().map(k=>{const r=mpRules(U,k);return r&&r[mpRule]&&r[mpRule].hist?{k,...mpStats(r[mpRule].hist),turn:r[mpRule].turn}:null}).filter(Boolean);
-  $('mpCmp').innerHTML=`<thead><tr><th class="l">Stocks</th><th>₹1 lakh became</th><th>A year</th><th>Worst fall</th><th>Worst month</th><th title="Average share of the names replaced at each month end">Names changed a month</th></tr></thead><tbody>${C.map(c=>`<tr data-mn="${c.k}" class="${c.k===N?'selrow':''}"><td class="l">Top ${c.k}</td><td>₹${nf(c.g.at(-1),1)}L</td><td>${pc(c.cagr)}</td><td class="dn">${nf(c.dd,0)}%</td><td class="dn">${nf(c.wm,1)}%</td><td>${c.turn==null?'–':nf(c.turn,0)+'%'}</td></tr>`).join('')}<tr><td class="l">Average stock</td><td>₹${nf(B.g.at(-1),1)}L</td><td>${pc(B.cagr)}</td><td class="dn">${nf(B.dd,0)}%</td><td class="dn">${nf(B.wm,1)}%</td><td>–</td></tr></tbody>`;
-  $('hMpH').hidden=s.parentNode.hidden=false;
-  $('hMpH').textContent=`History since ${fd(D[0],{month:'short',year:'numeric'})}: top ${N}, ${mpRule==='r6'?'6-month':'12-1 month'} ranking, ${U.name}`;
+  const C=mpSizes().map(k=>{const r=U[mpRule][k];return r?{k,...mpStats(r[key]),turn:r.turn}:null}).filter(Boolean);
+  const row=(l,c,sel,mn,turn)=>`<tr${mn?` data-mn="${mn}"`:''} class="${sel?'selrow':''}"><td class="l">${l}</td><td>₹${nf(c.g.at(-1),1)}L</td><td>${pc(c.cagr)}</td><td class="dn">${nf(c.dd,0)}%</td><td>${c.uw}</td><td class="dn">${nf(c.wm,1)}%</td>${long?'':`<td>${turn==null?'–':nf(turn,0)+'%'}</td>`}</tr>`;
+  $('mpCmp').innerHTML=`<thead><tr><th class="l">${esc(UN)}, ${lab}${+mpFl?', with filter':''}</th><th>₹1 lakh became</th><th>A year</th><th>Worst fall</th><th title="Longest run of month ends below an earlier high">Months below old high</th><th>Worst month</th>${long?'':'<th title="Average share of the names replaced at each month end">Names changed a month</th>'}</tr></thead><tbody>${C.map(c=>row('Top '+c.k,c,c.k===N,c.k,c.turn)).join('')}${row('Average stock',B)}${row('Nifty 50',NI)}</tbody>`;
+  const yP=mpYears(Rr[key],D),yB=mpYears(U.avg,D),yN=mpYears(F.nifty,D),Ys=Object.keys(yP);
+  const yc=v=>{const p=(v-1)*100;return `<td class="${p>=0?'up':'dn'}">${sg(p,0)}</td>`};
+  $('mpYr').innerHTML=`<thead><tr><th class="l">Year</th>${Ys.map(y=>`<th>${y===Ys.at(-1)&&D.at(-1).slice(5)<'12-28'||y===Ys[0]&&D[0].slice(5,7)!=='01'?y+'*':y}</th>`).join('')}</tr></thead><tbody><tr><td class="l">Top ${N} %</td>${Ys.map(y=>yc(yP[y])).join('')}</tr><tr><td class="l">Avg stock %</td>${Ys.map(y=>yc(yB[y])).join('')}</tr><tr><td class="l">Nifty 50 %</td>${Ys.map(y=>yc(yN[y])).join('')}</tr></tbody>`;
+  $('hMpH').textContent=`History: top ${N}, ${lab}, ${UN}, ${long?'2007–2026':'last 6 years'}`;
+  $('mpHN').innerHTML=`<b>How this is tested (no hindsight):</b> at every past month end the index is rebuilt from the stocks that were among the most traded <i>at that time</i> (top 200 by turnover for Nifty 200, ranks 101–250 for Midcap 150, 251–500 for Smallcap 250, top 500 for Nifty 500), and the top ${N} by momentum are bought, equal weight. Costs of ${nf(U.cost??{n200:.25,mid150:.35,small250:.5,n500:.35}[mpUni],2)}% a side are taken off at every rebalance. ${+mpFl?'With the market filter, a month end with the Nifty below its 200-day average means cash for the next month (shaded), earning about 6% a year. ':''}The Nifty 50 line is the price index without dividends (about 1.3% a year less than with them). Log scale: equal distances are equal % moves. Worst fall is measured at month ends, so falls inside a month were deeper. * = part year.<br><b>Still too high:</b> Yahoo has no prices for stocks that were delisted, so collapses like DHFL or Jaypee are missing. Check against reality: from Aug 2020 to Nov 2026 NSE's real Nifty200 Momentum 30 index made 16.9% a year, this test about 29% for the Nifty 200 top 30 (part of the gap is equal weight vs NSE's weighting). Plan for real results several points a year lower, and for a fall of about 50% even with the filter.${long?' <b>The 20-year test is a fixed one-off run (16 Dec 2026)</b>; 2007 itself is flattered most (few stocks had prices, nearly all survivors), and the Sensex stands in for the Nifty before Sep 2007.':' Updates every day.'} Click a size row to switch.`;
 }
 function mpDraw(){
   const U=MP&&(MP.u?(MP.u[mpUni]||MP.u.n200||Object.values(MP.u)[0]):{name:'Nifty 200',...MP});
@@ -1080,6 +1098,8 @@ document.addEventListener('click',e=>{
   if(d.tvg)download(`${d.tvg}-by-industry-${stamp()}.txt`,tvGrouped(lists[d.tvg]),'text/plain');
   if(d.more){full[d.more]=!full[d.more];redraw[d.more]()}
   if(d.mu){mpUni=d.mu;mpSel=null;store.set('mpUni',mpUni);full.mp=false;mpDraw()}
+  if(d.ms){mpSpan=d.ms;store.set('mpSpan',mpSpan);mpDraw()}
+  if(d.mf!=null){mpFl=+d.mf;store.set('mpFl',mpFl);mpDraw()}
   if(d.mn){mpN=+d.mn;mpSel=null;store.set('mpN',mpN);full.mp=false;mpDraw()}
   if(d.mr){mpRule=d.mr;mpSel=null;store.set('mpRule',mpRule);mpDraw()}
   if(d.mv){mpView=d.mv;mpSel=null;store.set('mpView',mpView);mpDraw()}

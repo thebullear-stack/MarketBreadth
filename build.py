@@ -864,8 +864,73 @@ MOMO_RULES = {"r6": (0, 125), "r12": (21, 252)}   # (skip sessions, look-back se
 MOMO_TRACK = 12                                   # months of track record
 
 
-def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
+MOMO_BANDS = {"n200": (0, 200), "mid150": (100, 250), "small250": (250, 500), "n500": (0, 500)}
+MOMO_COST = {"n200": 0.25, "mid150": 0.35, "small250": 0.5, "n500": 0.35}   # % a side, all-in guess
+MOMO_CASH = 0.5                                    # % a month on cash while the market filter is off
+
+
+def momo_fair(p: dict[str, pd.DataFrame], nifty: pd.Series) -> dict:
+    """History without hindsight: at every month end each index is rebuilt from the stocks priced
+    *then*, ranked by 125-session median turnover (top 200 ~ Nifty 200, ranks 101-250 ~ Midcap 150,
+    251-500 ~ Smallcap 250, top 500 ~ Nifty 500), so later winners are not known in advance
+    (Yahoo lacks delisted stocks, so some bias stays). Monthly % returns after costs, with and
+    without the market filter (Nifty month-end close below its 200-day average = cash)."""
+    c = p["close"].ffill(limit=5)
+    idx, last = c.index, len(c.index) - 1
+    to = (p["close"] * p["volume"]).rolling(125, min_periods=100).median()
+    seen = c.notna().rolling(260, min_periods=1).sum()
+    ends = [k for k in range(252, len(idx) - 1) if idx[k].month != idx[k + 1].month]
+    if not ends:
+        return {}
+    pts = list(zip(ends, ends[1:] + [last]))
+    nf = nifty.reindex(idx).ffill() if len(nifty) else pd.Series(np.nan, index=idx)
+    n200 = nifty.rolling(200).mean().reindex(idx).ffill() if len(nifty) else nf
+    inv = {a: not (nf.iloc[a] < n200.iloc[a]) for a in ends}       # unknown counts as invested
+    gr = {a: (c.iloc[b] / c.iloc[a]) for a, b in pts}               # growth of every stock
+    r1 = lambda v: round(float(v), 2)
+    out = {"d": [str(idx[b].date()) for _, b in pts],
+           "nifty": [None if pd.isna(nf.iloc[a]) or pd.isna(nf.iloc[b]) else r1((nf.iloc[b] / nf.iloc[a] - 1) * 100) for a, b in pts],
+           "inv": [int(inv[a]) for a in ends], "u": {}}
+    order = {}
+    for a in ends:
+        ok = c.iloc[a].notna() & (seen.iloc[a] >= 240) & to.iloc[a].notna()
+        order[a] = to.iloc[a][ok].sort_values(ascending=False).index
+    for key, (lo, hi) in MOMO_BANDS.items():
+        uni = {a: list(order[a][lo:hi]) for a in ends}
+        U = {"avg": [r1((gr[a][uni[a]].mean() - 1) * 100) for a, _ in pts], "cost": MOMO_COST[key]}
+        for rule, (skip, back) in MOMO_RULES.items():
+            ranked = {a: (c.iloc[a - skip][uni[a]] / c.iloc[a - back][uni[a]] - 1).dropna()
+                      .sort_values(ascending=False, kind="stable").index for a in ends}
+            for n in MOMO_SIZES:
+                res = {}
+                for flt in (False, True):
+                    w, rets = pd.Series(dtype=float), []
+                    for a, _ in pts:
+                        on = inv[a] or not flt
+                        pick = ranked[a][:n] if on else []
+                        new = pd.Series(1 / len(pick), index=pick) if len(pick) else pd.Series(dtype=float)
+                        al = new.index.union(w.index)
+                        turn = float((new.reindex(al, fill_value=0) - w.reindex(al, fill_value=0)).abs().sum())
+                        if len(pick):
+                            g = gr[a][pick].fillna(1.0)
+                            m = g.mean() - 1
+                            w = g / g.sum()
+                        else:
+                            m, w = MOMO_CASH / 100, pd.Series(dtype=float)
+                        rets.append(r1((m - turn * MOMO_COST[key] / 100) * 100))
+                    res["f" if flt else "a"] = rets
+                ch = [len(set(ranked[a][:n]) - set(ranked[z][:n])) / n for z, a in zip(ends, ends[1:])]
+                U.setdefault(rule, {})[str(n)] = {**res, "turn": round(float(np.mean(ch)) * 100, 1) if ch else None}
+        out["u"][key] = U
+    return out
+
+
+def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str, nifty: pd.Series | None = None) -> dict | None:
     out = {"asOf": as_of, "n": MOMO_N, "sizes": MOMO_SIZES, "u": {}}
+    try:
+        out["fair"] = momo_fair(p, nifty if nifty is not None else pd.Series(dtype=float))
+    except Exception as e:
+        print(f"  momentum fair history failed: {e}")
     for key, (name, url) in MOMO_UNIVERSES.items():
         try:
             mem = pd.read_csv(io.StringIO(get(url).text))["Symbol"].str.strip().tolist()
@@ -901,12 +966,8 @@ def _momo_universe(p: dict[str, pd.DataFrame], mem: list[str]) -> dict | None:
         return ((c.iloc[b][list(names)] / c.iloc[a][list(names)] - 1) * 100).dropna()
 
     r2 = lambda v: None if pd.isna(v) else round(float(v), 2)
-    hist_pts = list(zip(all_ends, all_ends[1:] + [last]))
     out = {"listed": len(mem), "members": len(syms), "rebal": str(idx[ends[-1]].date()), "rules": {},
-           "byN": {str(n): {} for n in MOMO_SIZES if n != MOMO_N},
-           # monthly history since the first month end with a year of prices: end dates and avg-stock returns
-           "histD": [str(idx[b].date()) for _, b in hist_pts],
-           "histB": [r2(ret(a, b, syms).mean()) for a, b in hist_pts]}
+           "byN": {str(n): {} for n in MOMO_SIZES if n != MOMO_N}}
     for rule in MOMO_RULES:
         ranked = {e: score(e, rule).sort_values(ascending=False, kind="stable").index for e in all_ends}
         at = score(ends[-1], rule).sort_values(ascending=False, kind="stable")
@@ -949,10 +1010,6 @@ def _momo_universe(p: dict[str, pd.DataFrame], mem: list[str]) -> dict | None:
                 "out": [k for k in hold.index if k not in top_now.index],
                 "since": r2(since.mean()), "benchSince": r2(ret(ends[-1], last, syms).mean()),
                 "track": track,
-                # monthly portfolio returns for the history chart (same periods as histD), and names changed
-                "hist": [r2(ret(a, b, ranked[a][:n]).mean()) for a, b in hist_pts],
-                "turn": round(float(np.mean([len(set(ranked[a][:n]) - set(ranked[z][:n]))
-                                             for z, a in zip(all_ends, all_ends[1:])]) / n * 100), 1),
             }
             if n == MOMO_N:
                 out["rules"][rule] = R
@@ -1288,7 +1345,7 @@ def main() -> None:
     except Exception as e:                       # optional panel: never block the site
         print(f"  signal log failed: {e}")
     try:
-        mp = momentum_portfolio(p, meta["asOf"])
+        mp = momentum_portfolio(p, meta["asOf"], nifty)
         if mp:
             (OUT / "momentum.json").write_text(json.dumps(mp, separators=(",", ":")))
             print(f"  momentum portfolio: rebalance {mp['rebal']}, " + ", ".join(
