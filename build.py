@@ -858,13 +858,14 @@ MOMO_UNIVERSES = {
     "small250": ("Nifty Smallcap 250", f"{NSE}/content/indices/ind_niftysmallcap250list.csv"),
     "n500": ("Nifty 500", f"{NSE}/content/indices/ind_nifty500list.csv"),
 }
-MOMO_N = 30
+MOMO_N = 30                                        # default size; notify.py reads this one
+MOMO_SIZES = [10, 15, 20, 30]                      # sizes offered on the page (5 tested: too erratic)
 MOMO_RULES = {"r6": (0, 125), "r12": (21, 252)}   # (skip sessions, look-back sessions)
 MOMO_TRACK = 12                                   # months of track record
 
 
 def momentum_portfolio(p: dict[str, pd.DataFrame], as_of: str) -> dict | None:
-    out = {"asOf": as_of, "n": MOMO_N, "u": {}}
+    out = {"asOf": as_of, "n": MOMO_N, "sizes": MOMO_SIZES, "u": {}}
     for key, (name, url) in MOMO_UNIVERSES.items():
         try:
             mem = pd.read_csv(io.StringIO(get(url).text))["Symbol"].str.strip().tolist()
@@ -900,47 +901,63 @@ def _momo_universe(p: dict[str, pd.DataFrame], mem: list[str]) -> dict | None:
         return ((c.iloc[b][list(names)] / c.iloc[a][list(names)] - 1) * 100).dropna()
 
     r2 = lambda v: None if pd.isna(v) else round(float(v), 2)
-    out = {"listed": len(mem), "members": len(syms), "rebal": str(idx[ends[-1]].date()), "rules": {}}
+    hist_pts = list(zip(all_ends, all_ends[1:] + [last]))
+    out = {"listed": len(mem), "members": len(syms), "rebal": str(idx[ends[-1]].date()), "rules": {},
+           "byN": {str(n): {} for n in MOMO_SIZES if n != MOMO_N},
+           # monthly history since the first month end with a year of prices: end dates and avg-stock returns
+           "histD": [str(idx[b].date()) for _, b in hist_pts],
+           "histB": [r2(ret(a, b, syms).mean()) for a, b in hist_pts]}
     for rule in MOMO_RULES:
-        at = score(ends[-1], rule)
-        hold = at.nlargest(MOMO_N)
+        ranked = {e: score(e, rule).sort_values(ascending=False, kind="stable").index for e in all_ends}
+        at = score(ends[-1], rule).sort_values(ascending=False, kind="stable")
         now = score(last, rule)
         rk_now = now.rank(ascending=False, method="first")
-        top_now = now.nlargest(MOMO_N)
-        since = ret(ends[-1], last, hold.index)
-        picks = {e: set(score(e, rule).nlargest(MOMO_N).index) for e in all_ends}
+        for n in MOMO_SIZES:
+            hold = at.iloc[:n]
+            top_now = now.nlargest(n)
+            since = ret(ends[-1], last, hold.index)
+            picks = {e: set(ranked[e][:n]) for e in all_ends}
 
-        def bought(k: str) -> dict:
-            # Entry = first month end of the stock's current unbroken run in the portfolio.
-            j = len(all_ends) - 1
-            while j > 0 and k in picks[all_ends[j - 1]]:
-                j -= 1
-            e, px = all_ends[j], c.iloc[all_ends[j]][k]
-            return {"bd": str(idx[e].date()), "bp": r2(px), "mo": len(all_ends) - j,
-                    "sb": r2((c.iloc[last][k] / px - 1) * 100)}
-        track, prev = [], None
-        for a, b in zip(ends, ends[1:] + [last]):
-            pick = score(a, rule).nlargest(MOMO_N).index
-            pr, br = ret(a, b, pick), ret(a, b, syms)
-            track.append({"m": idx[b].strftime("%Y-%m") if b != last else "now",
-                          "from": str(idx[a].date()), "to": str(idx[b].date()),
-                          "p": r2(pr.mean()), "b": r2(br.mean()),
-                          "new": None if prev is None else int(len(set(pick) - set(prev)))})
-            prev = pick
-        out["rules"][rule] = {
-            "hold": [{"s": k, "rk": i + 1, "sc": r2(v), "since": r2(since.get(k)),
-                      "now": r2(now.get(k)), "rkNow": None if k not in rk_now else int(rk_now[k]),
-                      **bought(k)}
-                     for i, (k, v) in enumerate(hold.items())],
-            "today": [{"s": k, "rk": i + 1, "sc": r2(v)} for i, (k, v) in enumerate(top_now.items())],
-            "in": [k for k in top_now.index if k not in hold.index],
-            # the trade made at the last month end (vs the month before), for the Telegram reminder
-            "rebIn": [] if len(ends) < 2 else [k for k in hold.index if k not in set(score(ends[-2], rule).nlargest(MOMO_N).index)],
-            "rebOut": [] if len(ends) < 2 else [k for k in score(ends[-2], rule).nlargest(MOMO_N).index if k not in hold.index],
-            "out": [k for k in hold.index if k not in top_now.index],
-            "since": r2(since.mean()), "benchSince": r2(ret(ends[-1], last, syms).mean()),
-            "track": track,
-        }
+            def bought(k: str) -> dict:
+                # Entry = first month end of the stock's current unbroken run in the portfolio.
+                j = len(all_ends) - 1
+                while j > 0 and k in picks[all_ends[j - 1]]:
+                    j -= 1
+                e, px = all_ends[j], c.iloc[all_ends[j]][k]
+                return {"bd": str(idx[e].date()), "bp": r2(px), "mo": len(all_ends) - j,
+                        "sb": r2((c.iloc[last][k] / px - 1) * 100)}
+            track, prev = [], None
+            for a, b in zip(ends, ends[1:] + [last]):
+                pick = ranked[a][:n]
+                pr, br = ret(a, b, pick), ret(a, b, syms)
+                track.append({"m": idx[b].strftime("%Y-%m") if b != last else "now",
+                              "from": str(idx[a].date()), "to": str(idx[b].date()),
+                              "p": r2(pr.mean()), "b": r2(br.mean()),
+                              "new": None if prev is None else int(len(set(pick) - set(prev)))})
+                prev = pick
+            prev_top = set(ranked[ends[-2]][:n]) if len(ends) >= 2 else None
+            R = {
+                "hold": [{"s": k, "rk": i + 1, "sc": r2(v), "since": r2(since.get(k)),
+                          "now": r2(now.get(k)), "rkNow": None if k not in rk_now else int(rk_now[k]),
+                          **bought(k)}
+                         for i, (k, v) in enumerate(hold.items())],
+                "today": [{"s": k, "rk": i + 1, "sc": r2(v)} for i, (k, v) in enumerate(top_now.items())],
+                "in": [k for k in top_now.index if k not in hold.index],
+                # the trade made at the last month end (vs the month before), for the Telegram reminder
+                "rebIn": [] if prev_top is None else [k for k in hold.index if k not in prev_top],
+                "rebOut": [] if prev_top is None else [k for k in ranked[ends[-2]][:n] if k not in hold.index],
+                "out": [k for k in hold.index if k not in top_now.index],
+                "since": r2(since.mean()), "benchSince": r2(ret(ends[-1], last, syms).mean()),
+                "track": track,
+                # monthly portfolio returns for the history chart (same periods as histD), and names changed
+                "hist": [r2(ret(a, b, ranked[a][:n]).mean()) for a, b in hist_pts],
+                "turn": round(float(np.mean([len(set(ranked[a][:n]) - set(ranked[z][:n]))
+                                             for z, a in zip(all_ends, all_ends[1:])]) / n * 100), 1),
+            }
+            if n == MOMO_N:
+                out["rules"][rule] = R
+            else:
+                out["byN"][str(n)][rule] = R
     return out
 
 
