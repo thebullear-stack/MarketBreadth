@@ -50,7 +50,8 @@ h2[id]{scroll-margin-top:64px}
 #cdB{padding:18px 20px}
 .cdTop{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
 .cdTop h2{margin:0;font-size:24px}.cdTop .px{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-.cdBtns{display:flex;gap:6px;flex-wrap:wrap}
+.cdBtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cdNav{display:inline-flex;gap:6px;align-items:center}.cdNav .small{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
 #cdCh{height:360px;margin:12px 0 6px;border:1px solid var(--rule);border-radius:8px;position:relative}
 #cdCh .msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px}
 .cdLeg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:0 0 10px}.cdLeg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
@@ -810,8 +811,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-sgk]');if(
 const histName=s=>String(s).replace(/[^A-Za-z0-9_-]/g,c=>'_'+c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0'));
 let LWC=null,cdChart=null;
 function loadLWC(){return LWC||(LWC=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';sc.onload=()=>ok(window.LightweightCharts);sc.onerror=no;document.head.append(sc)}))}
-function lookup(sym){
+let cdNav=null;                                // {k: list key, i: row index} when opened from a table: Prev / Next
+function lookup(sym,nav=null){
   const r=ST().find(x=>x.symbol===sym);if(!r)return;
+  cdNav=nav&&lists[nav.k]?nav:null;const NL=cdNav?lists[cdNav.k]:null;
   const row=(k,v)=>v==null||v===''?'':`<dt>${k}</dt><dd>${v}</dd>`,yd=d=>fd(d,{day:'numeric',month:'short',year:'2-digit'});
   const ind=S.industries.findIndex(i=>i.industry===r.industry),rq=rotOf[r.industry],QN={lead:'Leader',gain:'Gaining momentum',lose:'Losing momentum',lag:'Laggard'};
   const mp=MP&&MP.u?Object.values(MP.u).map(u=>{const R=u.rules.r6,t=R.today.find(x=>x.s===sym),h=R.hold.find(x=>x.s===sym);
@@ -828,7 +831,7 @@ function lookup(sym){
   const ent=r.breakout?[r.pivot,r.stop]:r.pause?[r.pausePivot,r.pauseStop]:r.flagBO?[r.flagEntry,r.flagBOStop]:r.flag?[r.flagPivot,r.flagStop]:(r.pats&&r.pats[0])?[r.pats[0].p,+(r.pats[0].p*0.92).toFixed(2)]:null;
   $('cdB').innerHTML=`<div class="cdTop"><div><h2 id="cdH">${esc(r.symbol)}${r.exch==='BSE'?' <span class="bse">BSE</span>':''}</h2><div class="small">${esc(r.name)} · ${esc(r.industry)}</div></div>
     <div><span class="px">₹${nf(r.close,2)}</span> ${pc(r.chg)}</div>
-    <div class="cdBtns"><a class="btn" href="${tv(r)}" target="_blank" rel="noopener"><button type="button">TradingView ↗</button></a>${ent?`<button type="button" id="cdSz">Size this</button>`:''}<button type="button" id="cdX" aria-label="Close">Close ✕</button></div></div>
+    <div class="cdBtns"><a class="btn" href="${tv(r)}" target="_blank" rel="noopener"><button type="button">TradingView ↗</button></a>${ent?`<button type="button" id="cdSz">Size this</button>`:''}${NL?`<span class="cdNav"><button type="button" id="cdP" title="Previous stock in the list (←)"${cdNav.i<=0?' disabled':''}>‹ Prev</button><span class="small">${cdNav.i+1} / ${NL.length}</span><button type="button" id="cdN" title="Next stock in the list (→)"${cdNav.i>=NL.length-1?' disabled':''}>Next ›</button></span>`:''}<button type="button" id="cdX" aria-label="Close">Close ✕</button></div></div>
     <div id="cdCh"><div class="msg">Loading chart…</div></div>
     <div class="cdLeg"><span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${lv.map(([n,,c])=>`<span><i style="background:${c};height:1px;border-top:1px dashed ${c}"></i>${esc(n)}</span>`).join('')}</div>
     <div class="cdG">
@@ -837,9 +840,14 @@ function lookup(sym){
       <div><h3>Industry</h3><dl>${row('Industry',esc(r.industry))}${ind>=0?row('Rank by 3M highs',`#${ind+1} of ${S.industries.length}`):''}${ind>=0?row('Stocks at 3M high',`${S.industries[ind].at3m} of ${S.industries[ind].stocks}`):''}${rq?row('Rotation',`${QN[rq.q]} (1M ${sg(rq.y,1)}, 3M ${sg(rq.x,1)} vs all)`):''}</dl></div>
     </div>`;
   $('cdX').onclick=()=>$('card').close();
+  if(NL){$('cdP').onclick=()=>cdStep(-1);$('cdN').onclick=()=>cdStep(1)}
   if(ent)$('cdSz').onclick=()=>{$('card').close();$('pEn').value=ent[0];$('pSl').value=ent[1];setDir('long');pctFromSl();sizer();$('pz').scrollIntoView({behavior:'smooth',block:'center'})};
   if(!$('card').open)$('card').showModal();
   drawCard(r,lv);
+}
+function cdStep(d){                           // next/previous stock of the list the card was opened from
+  if(!cdNav)return;const L=lists[cdNav.k]||[];
+  for(let i=cdNav.i+d;i>=0&&i<L.length;i+=d){const s=L[i]&&(L[i].symbol||L[i].s);if(s&&ST().some(x=>x.symbol===s)){lookup(s,{k:cdNav.k,i});return}}
 }
 async function drawCard(r,lv){
   const box=$('cdCh');
@@ -862,7 +870,11 @@ async function drawCard(r,lv){
 }
 $('card').addEventListener('close',()=>{if(cdChart){cdChart.remove();cdChart=null}});
 $('card').addEventListener('click',e=>{if(e.target===$('card'))$('card').close()});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-look]');if(b){e.preventDefault();lookup(b.dataset.look)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-look]');if(!b)return;e.preventDefault();
+  const th=b.closest('table')?.querySelector('th[data-sk]'),tr=b.closest('tbody tr'),k=th?.dataset.sk,L=k&&lists[k];
+  lookup(b.dataset.look,L&&tr&&L[tr.sectionRowIndex]&&(L[tr.sectionRowIndex].symbol||L[tr.sectionRowIndex].s)===b.dataset.look?{k,i:tr.sectionRowIndex}:null)});
+document.addEventListener('keydown',e=>{if(!$('card').open||!cdNav||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
+  if(e.key==='ArrowRight'){e.preventDefault();cdStep(1)}else if(e.key==='ArrowLeft'){e.preventDefault();cdStep(-1)}});
 $('lookF').addEventListener('submit',e=>{e.preventDefault();const q=$('lookQ').value.trim().toUpperCase().split(' — ')[0];const r=ST().find(x=>x.symbol===q)||ST().find(x=>String(x.name).toUpperCase().includes(q));if(r){lookup(r.symbol);$('lookQ').value='';$('lookQ').blur()}});
 $('lookQ').addEventListener('change',()=>{if(ST().some(x=>x.symbol===$('lookQ').value.split(' — ')[0]))$('lookF').requestSubmit()});
 document.addEventListener('keydown',e=>{if((e.key==='/'||(e.key==='k'&&(e.ctrlKey||e.metaKey)))&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();$('lookQ').focus()}});
