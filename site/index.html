@@ -54,7 +54,7 @@ h2[id]{scroll-margin-top:64px}
 .cdNav{display:inline-flex;gap:6px;align-items:center}.cdNav .small{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
 #cdCh{height:360px;margin:12px 0 6px;border:1px solid var(--rule);border-radius:8px;position:relative}
 #cdCh .msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px}
-.cdLeg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:0 0 10px}.cdLeg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.cdLeg{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute);margin:0 0 10px}.cdLeg label{cursor:pointer;display:inline-flex;align-items:center;gap:4px}.cdLeg label input{margin:0}.cdLeg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
 .cdG{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .cdG>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
 .cdG h3{font-size:13px;margin:0 0 6px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -845,20 +845,21 @@ function lookup(sym,nav=null){
   if(r.flagBO)lv.push(['Flag entry',r.flagEntry,'#2f6fdb'],['Flag stop',r.flagBOStop,'#c4301c']);
   if(r.tid)lv.push(['Inside day high',r.tidPivot,'#2f6fdb'],['Inside day stop (max)',r.tidStop,'#c4301c']);
   if(r.tidBO)lv.push(['Inside day entry',r.tidEntry,'#2f6fdb'],['Inside day stop',r.tidBOStop,'#c4301c']);
-  (r.pats||[]).slice(0,2).forEach(x=>lv.push([PN()[x.k]+' pivot',x.p,'#7b4bd6']));
+  (r.pats||[]).slice(0,2).forEach((x,j)=>{if(!x.g)lv.push([PN()[x.k]+' pivot',x.p,PATC[j]])});   // drawn patterns get their own pivot line
   if(r.elPeak!=null)lv.push(['Old peak',r.elPeak,'#ff4f00']);
   const ent=r.breakout?[r.pivot,r.stop]:r.pause?[r.pausePivot,r.pauseStop]:r.flagBO?[r.flagEntry,r.flagBOStop]:r.flag?[r.flagPivot,r.flagStop]:r.tidBO?[r.tidEntry,r.tidBOStop]:r.tid?[r.tidPivot,r.tidStop]:(r.pats&&r.pats[0])?[r.pats[0].p,+(r.pats[0].p*0.92).toFixed(2)]:null;
   $('cdB').innerHTML=`<div class="cdTop"><div><h2 id="cdH">${esc(r.symbol)}${r.exch==='BSE'?' <span class="bse">BSE</span>':''}</h2><div class="small">${esc(r.name)} · ${esc(r.industry)}</div></div>
     <div><span class="px">₹${nf(r.close,2)}</span> ${pc(r.chg)}</div>
     <div class="cdBtns"><a class="btn" href="${tv(r)}" target="_blank" rel="noopener"><button type="button">TradingView ↗</button></a>${ent?`<button type="button" id="cdSz">Size this</button>`:''}${NL?`<span class="cdNav"><button type="button" id="cdP" title="Previous stock in the list (←)"${cdNav.i<=0?' disabled':''}>‹ Prev</button><span class="small">${cdNav.i+1} / ${NL.length}</span><button type="button" id="cdN" title="Next stock in the list (→)"${cdNav.i>=NL.length-1?' disabled':''}>Next ›</button></span>`:''}<button type="button" id="cdX" aria-label="Close">Close ✕</button></div></div>
     <div id="cdCh"><div class="msg">Loading chart…</div></div>
-    <div class="cdLeg"><span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${lv.map(([n,,c])=>`<span><i style="background:${c};height:1px;border-top:1px dashed ${c}"></i>${esc(n)}</span>`).join('')}</div>
+    <div class="cdLeg"><span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${EMAS.map(([n,c])=>`<label><input type="checkbox" data-ema="${n}"${cdEma()[n]?' checked':''}><i style="background:${c}"></i>${n}-day EMA</label>`).join('')}${(r.pats||[]).slice(0,2).filter(x=>x.g).map((x,j)=>`<span><i style="background:${PATC[j]}"></i>${esc(PN()[x.k])} (drawn, dashed = pivot)</span>`).join('')}${lv.map(([n,,c])=>`<span><i style="background:${c};height:1px;border-top:1px dashed ${c}"></i>${esc(n)}</span>`).join('')}</div>
     <div class="cdG">
       <div><h3>Trend & strength</h3><dl>${row('RS rating',r.rs==null?'–':nf(r.rs))}${row('1 / 3 / 6 / 12 months',[r.r20,r.r60,r.r125,r.r250].map(v=>v==null?'–':sg(v,0)+'%').join(' · '))}${row('Above 50 / 200-day',(r.above50?'yes':'no')+' / '+(r.above200?'yes':'no'))}${row('Off 52W high',nf(r.offHigh,1)+'%')}${r.ath!=null?row('Off all-time high',nf(r.offAth,1)+'%'+(r.athFull?'':' (7y)')):''}${row('Stage',r.stage!=null?esc(STG[r.stage]||''):'')}${row('Turnover','₹'+nf(r.turnoverCr,1)+' cr/day')}</dl></div>
       <div><h3>Setups</h3><dl>${row('Scorecard',r.score!=null?`${r.score}/9 · ${esc(r.condition||'')}`:'')}${row('Signals',sig||'none')}${row('Patterns',pats||'none')}${r.elPeak!=null?row('Early leader',`score ${r.elScore??'–'} · old peak ₹${nf(r.elPeak,2)} (${esc(yd(r.elPeakD))}) · ${r.elBO?'broke out '+esc(fd(r.elBO)):nf(-r.elVs,1)+'% below'}`):''}${mp?'':row('Momentum top 30','not in any')}</dl>${mp?`<dl style="margin-top:4px">${mp}</dl>`:''}</div>
       <div><h3>Industry</h3><dl>${row('Industry',esc(r.industry))}${ind>=0?row('Rank by 3M highs',`#${ind+1} of ${S.industries.length}`):''}${ind>=0?row('Stocks at 3M high',`${S.industries[ind].at3m} of ${S.industries[ind].stocks}`):''}${rq?row('Rotation',`${QN[rq.q]} (1M ${sg(rq.y,1)}, 3M ${sg(rq.x,1)} vs all)`):''}</dl></div>
     </div>`;
   $('cdX').onclick=()=>$('card').close();
+  document.querySelectorAll('#cdB [data-ema]').forEach(b=>b.onchange=()=>{const e=cdEma();e[b.dataset.ema]=b.checked;store.set('cdEma',e);const ls=cdEmaS[b.dataset.ema];if(ls)ls.applyOptions({visible:b.checked})});
   if(NL){$('cdP').onclick=()=>cdStep(-1);$('cdN').onclick=()=>cdStep(1)}
   if(ent)$('cdSz').onclick=()=>{$('card').close();$('pEn').value=ent[0];$('pSl').value=ent[1];setDir('long');pctFromSl();sizer();$('pz').scrollIntoView({behavior:'smooth',block:'center'})};
   if(!$('card').open)$('card').showModal();
@@ -867,6 +868,28 @@ function lookup(sym,nav=null){
 function cdStep(d){                           // next/previous stock of the list the card was opened from
   if(!cdNav)return;const L=lists[cdNav.k]||[];
   for(let i=cdNav.i+d;i>=0&&i<L.length;i+=d){const s=L[i]&&(L[i].symbol||L[i].s);if(s&&ST().some(x=>x.symbol===s)){lookup(s,{k:cdNav.k,i});return}}
+}
+// Chart extras: 10/20-day EMAs (switchable, store cdEma) and the chart patterns drawn from patterns.py's
+// points (pats[].g: u = cup curve [left lip, low, right lip], z = polyline, box = [from, to, top, low], pv = pivot start).
+const PATC=['#7b4bd6','#d63384'],EMAS=[['10','#e0a000'],['20','#00a3c4']];let cdEmaS={};
+const cdEma=()=>store.get('cdEma',{10:false,20:false});
+function ema(c,n){const k=2/(n+1),o=[];let e=null;c.forEach((v,i)=>{if(v==null){o.push(null);return}e=e==null?v:e+k*(v-e);o.push(e)});return o}
+function drawPats(r,cs,T){
+  const DS=T.map(t=>new Date(t*1000).toISOString().slice(0,10));
+  const ix=d=>{let lo=0,hi=DS.length-1;while(lo<hi){const m=(lo+hi)>>1;if(DS[m]<d)lo=m+1;else hi=m}return lo};
+  const line=(pts,c,o={})=>{const seen=new Set(),D=[];pts.sort((a,b)=>a[0]-b[0]).forEach(([i,v])=>{if(!seen.has(i)&&v!=null){seen.add(i);D.push({time:T[i],value:v})}});
+    if(D.length<2)return;const ls=cdChart.addLineSeries({color:c,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,...o});ls.setData(D)};
+  const mk=[];let first=T.length;
+  (r.pats||[]).slice(0,2).forEach((x,j)=>{const g=x.g;if(!g)return;const c=PATC[j];let st=T.length;
+    if(g.u){const [[a,top],[b,low],[e,rh]]=g.u.map(([d,v])=>[ix(d),v]),P=[];
+      for(let i=a;i<=e;i++){const f=i<=b?(b-i)/Math.max(1,b-a):(i-b)/Math.max(1,e-b);P.push([i,low+((i<=b?top:rh)-low)*f*f])}
+      line(P,c);st=Math.min(st,a)}
+    if(g.z){const P=[];g.z.forEach(([d,v])=>{const i=ix(d);if(!P.some(q=>q[0]===i))P.push([i,v])});line(P,c);st=Math.min(st,P[0][0])}
+    if(g.box){const a=ix(g.box[0]),e=ix(g.box[1]);line([[a,g.box[2]],[e,g.box[2]]],c);line([[a,g.box[3]],[e,g.box[3]]],c,{lineStyle:1});st=Math.min(st,a)}
+    if(g.pv){const a=ix(g.pv[0]);line([[a,g.pv[1]],[T.length-1,g.pv[1]]],c,{lineWidth:1,lineStyle:2,lastValueVisible:true,title:PN()[x.k]+' pivot'})}
+    if(st<T.length){mk.push({time:T[st],position:'aboveBar',color:c,shape:'arrowDown',text:PN()[x.k]});first=Math.min(first,st)}});
+  cs.setMarkers(mk.sort((a,b)=>a.time-b.time));
+  return first;
 }
 async function drawCard(r,lv){
   const box=$('cdCh');
@@ -883,8 +906,11 @@ async function drawCard(r,lv){
     cdChart.priceScale('v').applyOptions({scaleMargins:{top:.82,bottom:0}});
     vs.setData(T.map((t,i)=>({time:t,value:h.v[i]})));
     [['m50','#2f6fdb'],['m200','#ff4f00']].forEach(([k,c])=>{const ls=cdChart.addLineSeries({color:c,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});ls.setData(T.map((t,i)=>h[k][i]==null?null:{time:t,value:h[k][i]}).filter(Boolean))});
+    cdEmaS={};const on=cdEma();
+    EMAS.forEach(([n,c])=>{const E=ema(h.c,+n),ls=cdChart.addLineSeries({color:c,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,visible:!!on[n]});ls.setData(T.map((t,i)=>E[i]==null?null:{time:t,value:+E[i].toFixed(2)}).filter(Boolean));cdEmaS[n]=ls});
     lv.forEach(([n,v,c])=>{if(v!=null)cs.createPriceLine({price:v,color:c,lineWidth:1,lineStyle:2,axisLabelVisible:true,title:n})});
-    cdChart.timeScale().setVisibleLogicalRange({from:Math.max(0,T.length-260),to:T.length+3});
+    let first=T.length;try{first=drawPats(r,cs,T)}catch(e){console.warn('patterns',e)}
+    cdChart.timeScale().setVisibleLogicalRange({from:Math.max(0,Math.min(T.length-260,first-15)),to:T.length+3});
   }catch(e){box.innerHTML=`<div class="msg">Chart not available (${esc(e.message||'error')}). Use TradingView ↗</div>`}
 }
 $('card').addEventListener('close',()=>{if(cdChart){cdChart.remove();cdChart=null}});

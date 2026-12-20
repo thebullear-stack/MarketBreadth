@@ -119,7 +119,7 @@ def handle_at(h, l, v, t, b):
         return None
     if np.nanmean(v[r:t + 1]) >= np.nanmean(v[max(0, t - 50):t + 1]):
         return None
-    return {"pivot": hr, "depth": depth, "bars": t - r}
+    return {"pivot": hr, "depth": depth, "bars": t - r, "r": r, "hli": r + int(np.nanargmin(l[r:t + 1]))}
 
 
 def double_bottom_at(h, l, t, b, ph, pl):
@@ -145,7 +145,7 @@ def double_bottom_at(h, l, t, b, ph, pl):
     no_break = t <= l2 or np.nanmax(h[l2:t]) <= H2          # not above the middle peak before today
     if not (ok and no_break) or np.nanmin(l[l2:t + 1]) < L2:
         return None
-    return {"pivot": H2, "depth": (H1 - L2) / H1, "bars": t - p1}
+    return {"pivot": H2, "depth": (H1 - L2) / H1, "bars": t - p1, "pts": [p1, l1, p2, l2]}
 
 
 # ------------------------------------------------------------------ added patterns
@@ -163,13 +163,14 @@ def vcp_at(c, h, l, v, t, sma50, sma200, sma200_ago):
     highs = [s + i for i in np.flatnonzero(ph) if s + i <= t - 3]
     if not highs or highs[0] != s:
         highs = [s] + [x for x in highs if x > s]
-    segs, depths = [], []
+    segs, depths, lows = [], [], []
     for i, hi in enumerate(highs):
         end = highs[i + 1] if i + 1 < len(highs) else t + 1
         if end - hi < 5:                                    # each pullback at least a week
             continue
         lo = np.nanmin(l[hi:end])
         segs.append(hi)
+        lows.append(hi + int(np.nanargmin(l[hi:end])))
         depths.append((h[hi] - lo) / h[hi])
     if not (2 <= len(depths) <= 6):
         return None
@@ -182,7 +183,8 @@ def vcp_at(c, h, l, v, t, sma50, sma200, sma200_ago):
         return None
     if np.nanmean(v[t - 9:t + 1]) >= np.nanmean(v[max(0, t - 50):t + 1]):
         return None
-    return {"pivot": pivot, "depth": depths[0], "bars": t - s, "n": len(depths)}
+    zz = [p for a, b in zip(segs, lows) for p in ((a, h[a]), (b, l[b]))]
+    return {"pivot": pivot, "depth": depths[0], "bars": t - s, "n": len(depths), "zz": zz}
 
 
 def htf_at(h, l, t):
@@ -200,7 +202,10 @@ def htf_at(h, l, t):
             continue
         depth = (h[p] - np.nanmin(l[p:t + 1])) / h[p]
         if depth <= 0.25:
-            return {"pivot": h[p], "depth": depth, "bars": back, "gain": gain}
+            ps = p - 40 + int(np.nanargmin(l[p - 40:p + 1]))
+            fl = p + int(np.nanargmin(l[p:t + 1]))
+            return {"pivot": h[p], "depth": depth, "bars": back, "gain": gain,
+                    "zz": [(ps, l[ps]), (p, h[p]), (fl, l[fl])]}
     return None
 
 
@@ -214,7 +219,7 @@ def ipo_base_at(h, l, t, first):
     depth = (h[s] - np.nanmin(l[s:t + 1])) / h[s]
     if depth > 0.40:
         return None
-    return {"pivot": h[s], "depth": depth, "bars": t - s}
+    return {"pivot": h[s], "depth": depth, "bars": t - s, "s": s, "low": float(np.nanmin(l[s:t + 1]))}
 
 
 def pocket_pivot(c, l, v, t, sma10, sma50):
@@ -234,7 +239,9 @@ def pocket_pivot(c, l, v, t, sma10, sma50):
 # ------------------------------------------------------------------ per stock
 
 def patterns_at(c, h, l, v, t, ph, pl, first, sma):
-    """All patterns whose pivot is live at bar t: {code: (pivot, depth, bars)}."""
+    """All patterns whose pivot is live at bar t: {code: (pivot, depth, bars, geo)}. geo = points to draw
+    the pattern, as bar indices: u = cup curve [left lip, low, right lip], z = polyline, box = [start, end,
+    top, low], pv = [bar where the pivot line starts, pivot]."""
     out = {}
     b = base_at(h, l, t)
     cup = b if b and cup_at(c, h, l, t, b) else None
@@ -243,29 +250,57 @@ def patterns_at(c, h, l, v, t, ph, pl, first, sma):
         ws = max(0, t - BASE_MAX_BARS)                      # a newer, smaller cup inside an old base
         if t - ws > CUP_MIN_BARS and not np.isnan(h[ws:t]).all():
             cup = inner_cup_at(c, h, l, t, ws + int(np.nanargmax(h[ws:t])))
+    now = [t, c[t]]
     if cup:
+        cs, li, top, low = cup["s"], cup["li"], cup["top"], cup["low"]
         hd = handle_at(h, l, v, t, cup)
         if hd:
-            out["cwh"] = (hd["pivot"], cup["depth"], cup["bars"])
+            r = hd["r"]
+            out["cwh"] = (hd["pivot"], cup["depth"], cup["bars"],
+                          {"u": [[cs, top], [li, low], [r, h[r]]],
+                           "z": [[r, h[r]], [hd["hli"], l[hd["hli"]]], now], "pv": [r, hd["pivot"]]})
         else:
-            out["cup"] = (cup["top"], cup["depth"], cup["bars"])
+            r = li + int(np.nanargmax(h[li:t + 1]))
+            out["cup"] = (top, cup["depth"], cup["bars"],
+                          {"u": [[cs, top], [li, low], [r, h[r]]], "pv": [cs, top]})
     elif db:
-        out["db"] = (db["pivot"], db["depth"], db["bars"])
+        p1, l1, p2, l2 = db["pts"]
+        out["db"] = (db["pivot"], db["depth"], db["bars"],
+                     {"z": [[p1, h[p1]], [l1, l[l1]], [p2, h[p2]], [l2, l[l2]], now], "pv": [p2, db["pivot"]]})
     elif b:
-        out["flat" if b["depth"] <= FLAT_MAX_DEPTH else "base"] = (b["top"], b["depth"], b["bars"])
+        out["flat" if b["depth"] <= FLAT_MAX_DEPTH else "base"] = (
+            b["top"], b["depth"], b["bars"], {"box": [b["s"], t, b["top"], b["low"]], "pv": [b["s"], b["top"]]})
     vc = vcp_at(c, h, l, v, t, sma["50"][t], sma["200"][t], sma["200"][max(0, t - 20)])
     if vc:
-        out["vcp"] = (vc["pivot"], vc["depth"], vc["bars"])
+        out["vcp"] = (vc["pivot"], vc["depth"], vc["bars"],
+                      {"z": [list(x) for x in vc["zz"]] + [now], "pv": [vc["zz"][-2][0], vc["pivot"]]})
     hf = htf_at(h, l, t)
     if hf:
-        out["htf"] = (hf["pivot"], hf["depth"], hf["bars"])
+        out["htf"] = (hf["pivot"], hf["depth"], hf["bars"],
+                      {"z": [list(x) for x in hf["zz"]] + [now], "pv": [hf["zz"][1][0], hf["pivot"]]})
     ip = ipo_base_at(h, l, t, first)
     if ip:
-        out["ipo"] = (ip["pivot"], ip["depth"], ip["bars"])
+        out["ipo"] = (ip["pivot"], ip["depth"], ip["bars"],
+                      {"box": [ip["s"], t, ip["pivot"], ip["low"]], "pv": [ip["s"], ip["pivot"]]})
     return out
 
 
-def scan_stock(c, h, l, v):
+def _geo(g: dict, dates) -> dict:
+    """Bar indices -> dates (YYYY-MM-DD), prices to 2 decimals, for the stock card chart."""
+    d = lambda i: dates[int(i)] if dates is not None else int(i)
+    pt = lambda x: [d(x[0]), round(float(x[1]), 2)]
+    out = {}
+    for k, v in g.items():
+        if k in ("u", "z"):
+            out[k] = [pt(x) for x in v]
+        elif k == "box":
+            out[k] = [d(v[0]), d(v[1]), round(float(v[2]), 2), round(float(v[3]), 2)]
+        elif k == "pv":
+            out[k] = pt(v)
+    return out
+
+
+def scan_stock(c, h, l, v, dates=None):
     n = len(c)
     if n < 40:
         return [], False
@@ -278,24 +313,26 @@ def scan_stock(c, h, l, v):
     vavg = pd.Series(v).rolling(50).mean().to_numpy()
     T = n - 1
     found = {}
-    for code, (piv, depth, bars) in patterns_at(c, h, l, v, T, ph, pl, first, sma).items():
+    for code, (piv, depth, bars, geo) in patterns_at(c, h, l, v, T, ph, pl, first, sma).items():
         found[code] = {"k": code, "p": round(float(piv), 2), "d": round(100 * float(depth), 1),
                        "w": round(float(bars) / 5, 1), "s": "bo" if h[T] > piv else "f",
                        "x": round(100 * float(c[T] / piv - 1), 1),
-                       "vx": round(float(v[T] / vavg[T]), 1) if h[T] > piv and vavg[T] else None}
+                       "vx": round(float(v[T] / vavg[T]), 1) if h[T] > piv and vavg[T] else None,
+                       "g": _geo(geo, dates)}
     # breakouts in the last 4 sessions that are still in the buy zone
     for back in range(1, 5):
         t = T - back
         if t < 40:
             break
-        for code, (piv, depth, bars) in patterns_at(c, h, l, v, t, ph, pl, first, sma).items():
+        for code, (piv, depth, bars, geo) in patterns_at(c, h, l, v, t, ph, pl, first, sma).items():
             if code in found or not h[t] > piv:
                 continue
             if piv <= c[T] <= piv * (1 + ZONE) and np.nanmin(l[t:T + 1]) > piv * (1 - STOP):
                 found[code] = {"k": code, "p": round(float(piv), 2), "d": round(100 * float(depth), 1),
                                "w": round(float(bars) / 5, 1), "s": "z", "ago": back,
                                "x": round(100 * float(c[T] / piv - 1), 1),
-                               "vx": round(float(v[t] / vavg[t]), 1) if vavg[t] else None}
+                               "vx": round(float(v[t] / vavg[t]), 1) if vavg[t] else None,
+                               "g": _geo(geo, dates)}
     if "cwh" in found:                                      # a cup with handle replaces the plain cup
         found.pop("cup", None)
     pocket = pocket_pivot(c, l, v, T, s10[T], s50[T]) if not np.isnan(s50[T]) else False
@@ -314,6 +351,6 @@ def scan(p: dict[str, pd.DataFrame]) -> pd.DataFrame:
         idx = cs.index[valid.to_numpy().argmax():]           # from the first traded day in the window
         arr = lambda f: f[s].reindex(idx).ffill().to_numpy(float)
         cc, hh, ll, vv = arr(c), arr(h), arr(l), np.nan_to_num(v[s].reindex(idx).to_numpy(float))
-        pats, pocket = scan_stock(cc, hh, ll, vv)
+        pats, pocket = scan_stock(cc, hh, ll, vv, [d.strftime("%Y-%m-%d") for d in idx])
         rows.append({"symbol": s, "pats": pats, "pocket": pocket})
     return pd.DataFrame(rows).set_index("symbol")
