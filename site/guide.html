@@ -268,6 +268,7 @@ footer{font-size:14px;color:var(--mute)}
   <p>Shows how the page's own signals worked out. Every signal is written to a log on the day it appears, at that day's closing price, and is never removed:</p>
   <ul>
     <li><b>Contraction breakout</b> and <b>Tight-pause BUY</b> from the setup scanner (with their own stops).</li>
+    <li><b>Tight inside day trigger</b>: logged the same way as the Daily flag trigger.</li>
     <li><b>Daily flag trigger</b>: a Daily flag that went above its 3-day high, logged at the entry price (not the close) with the entry day's low as the stop, at most 4% below entry.</li>
     <li><b>Pattern breakout</b>: a cup, cup with handle, double bottom, flat base etc. going through its pivot (stop 8% below the pivot).</li>
     <li><b>Early leader (new on list)</b> and <b>Early leader breakout</b> (above the old peak).</li>
@@ -371,6 +372,8 @@ footer{font-size:14px;color:var(--mute)}
     <dt>BUY</dt><dd>Tight-pause arrow: after a run-up of 20%+ in 15 days, a short, quiet pause near the high; today price bounced off a rising 10-day EMA and closed above yesterday's high.</dd>
     <dt>Flag</dt><dd>Daily flag (a short-term swing setup): a fast push, then a tight pause near the 10-day EMA. Details below.</dd>
     <dt>Flag BO</dt><dd>A stock that was a Daily flag yesterday went above its 3-day high today: the entry. Entry = the 3-day high (or the open, if it opened above); stop = today's low, but never more than 4% below entry.</dd>
+    <dt>Tight inside day</dt><dd>A strong stock resting at its 10-day EMA with a small inside day. Details below.</dd>
+    <dt>TID BO</dt><dd>Yesterday's tight inside day was broken today: price went above that day's high. Same entry and stop rules as Flag BO.</dd>
     <dt>Setup</dt><dd>Contraction setup: a tight base right now inside a Stage 2 uptrend, not extended. The pivot (base high) is the level to watch for a breakout; the base low is the stop reference.</dd>
     <dt>RS new high</dt><dd>The RS line (stock ÷ Nifty 50) is at its highest level of the last 250 sessions. <b>Before price</b> means the RS line got there while the price is still below its own high, often an early sign of leadership.</dd>
     <dt>3WT</dt><dd>3 weeks tight: three completed weekly closes, each within 1% of the week before. A quiet, tight pattern that often comes before a move.</dd>
@@ -395,6 +398,9 @@ footer{font-size:14px;color:var(--mute)}
     <li>The tight 3-day range is what makes it work. The screener alone (trend + ATR + turnover) was about break-even, and the version without the tightness filter lost money in 4 of 6 years. Volume drying up or an inside day did not help.</li>
   </ul>
   <p class="tip">The edge is small and needs many small losses in a row. Risk a small fixed amount per trade (for example 0.5% of capital) and look at each chart before buying. The setup is based on the "Trading Daily Flags" swing method. The <a href="#track">Signal track record</a> logs every <b>Flag BO</b> (backfilled for one year), so you can watch how it does from here on.</p>
+  <h3 id="tid">Tight inside day at the 10 EMA</h3>
+  <p>The same strong stocks as the Daily flag (20%+ push in 5 sessions within the last 15, 10 &gt; 20 &gt; 50-day EMA, close above the 20-day EMA and within 3% of the 10-day EMA, ATR above 3%, turnover above ₹10 crore), on a day that is <b>inside</b> the day before (lower high and higher low) and <b>narrow</b> (no wider than 0.6 times the average daily range). Next session, buy above that inside day's high; stop at the entry day's low, at most 4% below entry; manage it like the Daily flag.</p>
+  <p><b>Test</b> (2020–Dec 2026, same rules): about 150 trades a year, <b>30% winners</b>, <b>+0.78% a trade before costs</b>, positive in 4 of 6 years (lost in 2025, flat in 2022 and 2026). The Daily flag was steadier (5 of 6 years); the two often fire on the same stocks. Other ideas tested at the same time and left out: inside days of any width (+0.45%), five tight "coiled" days (+0.13%) and <b>shakeouts</b>, where price dips below the 10- or 20-day EMA and closes back above it (−0.44% to −0.49% a trade: those dips often keep going).</p>
   <h3>Chart patterns</h3>
   <p>Every listed stock is also checked for the classic bases. Each pattern gets a <b>pivot</b> (the buy point) and the same trade levels the indicator draws: a <b>buy zone</b> from the pivot to 5% above it, a <b>stop</b> 8% below the pivot and a <b>target</b> 20–25% above it.</p>
   <div class="scroll"><table>

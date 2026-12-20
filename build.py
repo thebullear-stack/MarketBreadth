@@ -1133,6 +1133,8 @@ def day_events(date: str, close: pd.Series, comp: pd.DataFrame, pat: pd.DataFram
             add(s, "rsnh")
         if r.get("flagBO") == True:  # noqa: E712 (numpy bools)
             add(s, "flag", r.get("flagBOStop"), e=r.get("flagEntry"))
+        if r.get("tidBO") == True:  # noqa: E712 (numpy bools)
+            add(s, "tid", r.get("tidBOStop"), e=r.get("tidEntry"))
     if "pats" in pat:
         for s, lst in pat["pats"].items():
             b = [x for x in (lst if isinstance(lst, list) else []) if x["s"] == "bo"]
@@ -1205,9 +1207,11 @@ def sig_outcomes(log: list[dict], p: dict[str, pd.DataFrame]) -> list[dict]:
     return out
 
 
-def flag_history(p, dates: list[str]) -> list[dict]:
-    """Daily-flag triggers on past sessions (same rules as today's scan)."""
+def flag_history(p, dates: list[str], kind: str = "flag") -> list[dict]:
+    """Daily-flag ("flag") or tight-inside-day ("tid") triggers on past sessions (same rules as today's scan)."""
     fl = compass.daily_flags(*(p[k] for k in ("open", "high", "low", "close", "volume")))
+    if kind == "tid":
+        fl = {"trig": fl["tidTrig"], "entry": fl["tidEntry"], "stop": fl["tidStop"]}
     idx = [d.strftime("%Y-%m-%d") for d in p["close"].index]
     want = set(dates)
     ev = []
@@ -1218,7 +1222,7 @@ def flag_history(p, dates: list[str]) -> list[dict]:
         for s in row.index[row.to_numpy(bool)]:
             e, st = fl["entry"].iat[i, fl["entry"].columns.get_loc(s)], fl["stop"].iat[i, fl["stop"].columns.get_loc(s)]
             if np.isfinite(e) and np.isfinite(st) and 0 < st < e:
-                ev.append({"d": d, "s": s, "k": "flag", "e": round(float(e), 2), "st": round(float(st), 2)})
+                ev.append({"d": d, "s": s, "k": kind, "e": round(float(e), 2), "st": round(float(st), 2)})
     return ev
 
 
@@ -1229,8 +1233,9 @@ def update_signals(p, comp, pat, el, as_of: str) -> dict:
         log = []
     dates = [d.strftime("%Y-%m-%d") for d in p["close"].index]
     log = [e for e in log if e["d"] != as_of]          # a rerun of the same day replaces that day
-    if not any(e["k"] == "flag" for e in log):         # one-time backfill of the daily-flag trigger
-        log = sig_merge(log, flag_history(p, dates[-251:-1]), dates)
+    for k in ("flag", "tid"):                           # one-time backfill of the swing triggers
+        if not any(e["k"] == k for e in log):
+            log = sig_merge(log, flag_history(p, dates[-251:-1], k), dates)
     log = sig_merge(log, day_events(as_of, p["close"].iloc[-1], comp, pat, el), dates)
     keep = dates[-SIG_KEEP] if len(dates) > SIG_KEEP else ""
     log = sorted((e for e in log if e["d"] >= keep), key=lambda e: (e["d"], e["k"], e["s"]))
@@ -1318,6 +1323,7 @@ def main() -> None:
           "setups": int(comp["setup"].sum()), "breakouts": int(comp["breakout"].sum()),
           "pauses": int(comp["pause"].sum()), "rsNH": int(comp["rsNH"].sum()),
           "flags": int(comp["flag"].sum()), "flagBO": int(comp["flagBO"].sum()),
+          "tids": int(comp["tid"].sum()), "tidBO": int(comp["tidBO"].sum()),
           "wTight": int(comp["wTight"].sum()), "rsNL": int(comp["rsNL"].sum()),
           "early": int(len(el)), "pocket": int(pat["pocket"].sum()), "patterns": pc, "patternsNear": near,
           "patternBO": pbo, "patternZone": pz, "patternNames": patterns.NAMES,

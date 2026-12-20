@@ -127,14 +127,24 @@ def daily_flags(o, h, l, c, v) -> dict:
     h3, l3 = h.rolling(3).max(), l.rolling(3).min()
     rng3 = (h3 - l3) / c * 100
     frozen = (h / l - 1 < 0.002).astype(float).rolling(5).max()
-    setup = ((turn >= FLAG_MIN_CR) & (c >= 50) & (c >= 1.5 * low52) & (e10 > e20) & (e20 > e50)
-             & (c > e20) & (atrp > 3) & (frozen == 0) & (push >= FLAG_PUSH)
-             & ((c / e10 - 1).abs() <= 0.03) & (l3 > e20) & (rng3 <= atrp))
-    ppiv = h3.shift(1)
-    trig = setup.shift(1, fill_value=False) & (h > ppiv)
-    entry = np.maximum(o, ppiv).where(trig)
-    stop = np.minimum(np.maximum(l, entry * (1 - FLAG_MAX_STOP)), entry * (1 - FLAG_MIN_STOP))
-    return {"setup": setup, "piv": h3, "trig": trig, "entry": entry, "stop": stop}
+    strong = ((turn >= FLAG_MIN_CR) & (c >= 50) & (c >= 1.5 * low52) & (e10 > e20) & (e20 > e50)
+              & (c > e20) & (atrp > 3) & (frozen == 0) & (push >= FLAG_PUSH) & ((c / e10 - 1).abs() <= 0.03))
+    setup = strong & (l3 > e20) & (rng3 <= atrp)
+    # Tight inside day at the 10 EMA (tested: ~150 trades/yr, 30% winners, +0.78% a trade before costs,
+    # 4 of 6 years positive): today's bar inside yesterday's and no wider than 0.6 ATR. Pivot = today's high.
+    tid = strong & (h < h.shift(1)) & (l > l.shift(1)) & ((h - l) <= 0.6 * atrp * c / 100)
+
+    def trigger(st, piv):
+        pp = piv.shift(1)
+        tg = st.shift(1, fill_value=False) & (h > pp)
+        en = np.maximum(o, pp).where(tg)
+        sl = np.minimum(np.maximum(l, en * (1 - FLAG_MAX_STOP)), en * (1 - FLAG_MIN_STOP))
+        return tg, en, sl
+
+    trig, entry, stop = trigger(setup, h3)
+    ttrig, tentry, tstop = trigger(tid, h)
+    return {"setup": setup, "piv": h3, "trig": trig, "entry": entry, "stop": stop,
+            "tid": tid, "tidPiv": h, "tidTrig": ttrig, "tidEntry": tentry, "tidStop": tstop}
 
 
 def compute(p: dict[str, pd.DataFrame], nifty: pd.Series, bench_ret21: float | None) -> pd.DataFrame:
@@ -283,5 +293,13 @@ def compute(p: dict[str, pd.DataFrame], nifty: pd.Series, bench_ret21: float | N
         if r["flagBO"]:
             r["flagEntry"] = round(float(fl["entry"][s]), 2)
             r["flagBOStop"] = round(float(fl["stop"][s]), 2)
+        r["tid"] = bool(fl["tid"].get(s, False))       # tight inside day at the 10 EMA
+        if r["tid"]:
+            r["tidPivot"] = round(float(fl["tidPiv"][s]), 2)
+            r["tidStop"] = round(float(fl["tidPiv"][s]) * (1 - FLAG_MAX_STOP), 2)
+        r["tidBO"] = bool(fl["tidTrig"].get(s, False))
+        if r["tidBO"]:
+            r["tidEntry"] = round(float(fl["tidEntry"][s]), 2)
+            r["tidBOStop"] = round(float(fl["tidStop"][s]), 2)
         rows.append(r)
     return pd.DataFrame(rows).set_index("symbol")

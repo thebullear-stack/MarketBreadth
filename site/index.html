@@ -359,7 +359,7 @@ footer p{max-width:85ch}
   <p class="sub">The Momentum Compass indicator run on every listed stock after the close: a 9-point technical scorecard, the stock's stage, chart patterns (cup, cup with handle, double bottom, flat base, VCP and more) and today's entry signals. Click a score or a row to see the full scorecard; pivots and stops go straight into the position sizer.</p>
   <div class="chips" id="cmpSum"></div>
   <form class="ctrl" id="cmpF">
-    <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="flag">Daily flag (buy above 3-day high tomorrow)</option><option value="flagBO">Daily flag triggered today</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option><option value="pocket">Pocket pivot</option><option value="rsNL">RS line new low</option><option value="stage2">In Stage 2 uptrend (weekly)</option></select></label>
+    <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="flag">Daily flag (buy above 3-day high tomorrow)</option><option value="flagBO">Daily flag triggered today</option><option value="tid">Tight inside day at 10 EMA (buy above today's high tomorrow)</option><option value="tidBO">Tight inside day triggered today</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option><option value="pocket">Pocket pivot</option><option value="rsNL">RS line new low</option><option value="stage2">In Stage 2 uptrend (weekly)</option></select></label>
     <label>Chart pattern<select id="cPat"><option value="">Any</option><option value="_bo">Pattern breakout today</option><option value="_z">In buy zone after a breakout</option><option value="_any">Any pattern</option><option value="cwh">Cup with handle</option><option value="cup">Cup</option><option value="db">Double bottom</option><option value="flat">Flat base</option><option value="base">Consolidation</option><option value="vcp">VCP</option><option value="htf">High tight flag</option><option value="ipo">IPO base</option></select></label>
     <label>Near pivot<select id="cNear"><option value="">Any distance</option><option value="3">Within 3%</option><option value="5">Within 5%</option><option value="10" selected>Within 10%</option><option value="15">Within 15%</option></select></label>
     <label>Score at least<select id="cMin"></select></label>
@@ -771,7 +771,7 @@ function early(){
 }
 // ---- Signal track record (data/signals.json from build.py)
 let SG=null;
-const SIGN={bo:'Contraction breakout',buy:'Tight-pause BUY',pat:'Pattern breakout',elbo:'Early leader breakout',flag:'Daily flag trigger',el:'Early leader (new on list)',rsnh:'RS line high before price'};
+const SIGN={bo:'Contraction breakout',buy:'Tight-pause BUY',pat:'Pattern breakout',elbo:'Early leader breakout',flag:'Daily flag trigger',tid:'Tight inside day trigger',el:'Early leader (new on list)',rsnh:'RS line high before price'};
 const sgMed=a=>{const x=a.filter(v=>v!=null&&isFinite(v)).sort((p,q)=>p-q),m=x.length>>1;return x.length?(x.length%2?x[m]:(x[m-1]+x[m])/2):null};
 const sgStop=e=>e.r20==null&&!e.hit?null:e.hit?+((e.st/e.e-1)*100).toFixed(1):e.r20;   // 20 sessions, or out at the stop
 function sigDraw(){
@@ -826,9 +826,11 @@ function lookup(sym,nav=null){
   if(r.pause)lv.push(['Pause pivot',r.pausePivot,'#2f6fdb'],['Pause stop',r.pauseStop,'#c4301c']);
   if(r.flag)lv.push(['Flag pivot',r.flagPivot,'#2f6fdb'],['Flag stop (max)',r.flagStop,'#c4301c']);
   if(r.flagBO)lv.push(['Flag entry',r.flagEntry,'#2f6fdb'],['Flag stop',r.flagBOStop,'#c4301c']);
+  if(r.tid)lv.push(['Inside day high',r.tidPivot,'#2f6fdb'],['Inside day stop (max)',r.tidStop,'#c4301c']);
+  if(r.tidBO)lv.push(['Inside day entry',r.tidEntry,'#2f6fdb'],['Inside day stop',r.tidBOStop,'#c4301c']);
   (r.pats||[]).slice(0,2).forEach(x=>lv.push([PN()[x.k]+' pivot',x.p,'#7b4bd6']));
   if(r.elPeak!=null)lv.push(['Old peak',r.elPeak,'#ff4f00']);
-  const ent=r.breakout?[r.pivot,r.stop]:r.pause?[r.pausePivot,r.pauseStop]:r.flagBO?[r.flagEntry,r.flagBOStop]:r.flag?[r.flagPivot,r.flagStop]:(r.pats&&r.pats[0])?[r.pats[0].p,+(r.pats[0].p*0.92).toFixed(2)]:null;
+  const ent=r.breakout?[r.pivot,r.stop]:r.pause?[r.pausePivot,r.pauseStop]:r.flagBO?[r.flagEntry,r.flagBOStop]:r.flag?[r.flagPivot,r.flagStop]:r.tidBO?[r.tidEntry,r.tidBOStop]:r.tid?[r.tidPivot,r.tidStop]:(r.pats&&r.pats[0])?[r.pats[0].p,+(r.pats[0].p*0.92).toFixed(2)]:null;
   $('cdB').innerHTML=`<div class="cdTop"><div><h2 id="cdH">${esc(r.symbol)}${r.exch==='BSE'?' <span class="bse">BSE</span>':''}</h2><div class="small">${esc(r.name)} · ${esc(r.industry)}</div></div>
     <div><span class="px">₹${nf(r.close,2)}</span> ${pc(r.chg)}</div>
     <div class="cdBtns"><a class="btn" href="${tv(r)}" target="_blank" rel="noopener"><button type="button">TradingView ↗</button></a>${ent?`<button type="button" id="cdSz">Size this</button>`:''}${NL?`<span class="cdNav"><button type="button" id="cdP" title="Previous stock in the list (←)"${cdNav.i<=0?' disabled':''}>‹ Prev</button><span class="small">${cdNav.i+1} / ${NL.length}</span><button type="button" id="cdN" title="Next stock in the list (→)"${cdNav.i>=NL.length-1?' disabled':''}>Next ›</button></span>`:''}<button type="button" id="cdX" aria-label="Close">Close ✕</button></div></div>
@@ -1014,7 +1016,7 @@ function log(){
   $('logT').innerHTML=`<thead><tr><th>Session</th><th class="l">Read</th><th>Above 50-day</th><th>1M H / L</th><th>3M H / L</th><th>6M H / L</th><th>52W H / L</th><th>4% up / dn</th><th>Thrust</th><th>Adv / Dec</th></tr></thead><tbody>${D.map(d=>`<tr><td>${esc(fd(d.date,{weekday:'short',day:'numeric',month:'short',year:'2-digit'}))}</td><td class="l"><span class="tag" style="background:${READS[d.read]}">${esc(d.read)}</span></td><td>${nf(d.pct50,1)}%</td><td>${d.nh1m} / ${d.nl1m}</td><td>${d.nh3m} / ${d.nl3m}</td><td>${d.nh6m} / ${d.nl6m}</td><td>${d.nh52} / ${d.nl52}</td><td>${d.up4} / ${d.dn4}</td><td>${sg(d.thrust,0)}</td><td>${d.adv} / ${d.dec}</td></tr>`).join('')}</tbody>`;
 }
 
-const SIGS={breakout:['BO','var(--up)'],pause:['BUY','var(--up)'],flagBO:['Flag BO','var(--up)'],flag:['Flag','var(--acc)'],pocket:['Pocket pivot','var(--up)'],setup:['Setup','var(--acc)'],rsNHbp:['RS↑ before price','#2f6fdb'],rsNH:['RS new high','#2f6fdb'],wTight:['3WT','var(--mute)'],rsNL:['RS new low','var(--dn)']};
+const SIGS={breakout:['BO','var(--up)'],pause:['BUY','var(--up)'],flagBO:['Flag BO','var(--up)'],flag:['Flag','var(--acc)'],tidBO:['TID BO','var(--up)'],tid:['Tight inside day','var(--acc)'],pocket:['Pocket pivot','var(--up)'],setup:['Setup','var(--acc)'],rsNHbp:['RS↑ before price','#2f6fdb'],rsNH:['RS new high','#2f6fdb'],wTight:['3WT','var(--mute)'],rsNL:['RS new low','var(--dn)']};
 const PN=()=>S.meta.compass.patternNames||{};
 const PST={bo:'breakout today',z:'in buy zone',f:'forming'};
 const patOK=(x,f,near)=>(!near||x.x>=-near)&&(f==='_any'||(f==='_bo'?x.s==='bo':f==='_z'?x.s==='z':x.k===f));
@@ -1023,13 +1025,13 @@ const STG={1:'Stage 1 – Base',2:'Stage 2 – Advance',3:'Stage 3 – Top',4:'S
 const scoreCol=s=>{const c=S.meta.compass;return s>=c.strong?'#1f9d55':s>=c.favourable?'#8fd0a8':'#f4a77f'};
 let patF='',patNear=0;
 const selPat=r=>patF?(r.pats||[]).find(x=>patOK(x,patF,patNear)):null;
-const entry=r=>{const x=selPat(r);if(x)return [x.p,+(x.p*0.92).toFixed(2)];const fs=$('cSig').value,oth=!r.pause&&!r.breakout&&!r.setup;if(r.flagBO&&(fs==='flagBO'||oth&&fs!=='flag'))return [r.flagEntry,r.flagBOStop];if(r.flag&&(fs==='flag'||oth))return [r.flagPivot,r.flagStop];return r.pause&&r.pausePivot?[r.pausePivot,r.pauseStop]:[r.pivot,r.stop]};
+const entry=r=>{const x=selPat(r);if(x)return [x.p,+(x.p*0.92).toFixed(2)];const fs=$('cSig').value,oth=!r.pause&&!r.breakout&&!r.setup;if(r.flagBO&&(fs==='flagBO'||oth&&fs!=='flag'))return [r.flagEntry,r.flagBOStop];if(r.flag&&(fs==='flag'||oth&&fs!=='tid'&&fs!=='tidBO'))return [r.flagPivot,r.flagStop];if(r.tidBO&&(fs==='tidBO'||oth&&fs!=='tid'))return [r.tidEntry,r.tidBOStop];if(r.tid&&(fs==='tid'||oth))return [r.tidPivot,r.tidStop];return r.pause&&r.pausePivot?[r.pausePivot,r.pauseStop]:[r.pivot,r.stop]};
 let selCmp=store.get('cmpSel',null);
 function cmp(){
   const sig=$('cSig').value,min=+$('cMin').value||0,st=$('cStage').value,ind=$('cInd').value;
   patF=$('cPat').value;patNear=+$('cNear').value||0;
   store.set('cmp',{sig,min,st,ind,pat:patF,near:$('cNear').value});
-  const pri=r=>{const x=selPat(r);return (x?(x.s==='bo'?8:x.s==='z'?7:6):0)+(r.breakout?5:r.pause?4:r.flagBO?4:r.flag?3.5:r.setup?3:r.rsNHbp?2:r.rsNH?1:0)};
+  const pri=r=>{const x=selPat(r);return (x?(x.s==='bo'?8:x.s==='z'?7:6):0)+(r.breakout?5:r.pause?4:r.flagBO?4:r.tidBO?4:r.flag?3.5:r.tid?3.5:r.setup?3:r.rsNHbp?2:r.rsNH?1:0)};
   const rows=ST().filter(r=>r.score!=null&&r.score>=min&&(!sig||r[sig])&&(!st||r.rsStage==st)&&(!ind||r.industry===ind)&&(!patF||selPat(r))).sort((a,b)=>pri(b)-pri(a)||(patF?(selPat(b).x-selPat(a).x):0)||b.score-a.score||(b.rs??0)-(a.rs??0));
   table('cmpT',[cSym,
     {h:'Score',f:r=>`<button class="scb" data-cs="${esc(r.symbol)}" style="background:${scoreCol(r.score)}" aria-label="Scorecard for ${esc(r.symbol)}">${r.score}/9</button>`},
@@ -1068,21 +1070,21 @@ function card(){
     <dl><dt>Pivot (buy point)</dt><dd>₹${nf(x.p,2)} <span class="small">(${sg(x.x)}%)</span></dd><dt>Buy zone</dt><dd>₹${nf(x.p,2)} – ${nf(x.p*1.05,2)}</dd><dt>Stop (−8%)</dt><dd>₹${nf(x.p*0.92,2)}</dd><dt>Target (+20–25%)</dt><dd>₹${nf(x.p*1.2,0)} – ${nf(x.p*1.25,0)}</dd><dt>Length · depth</dt><dd>${nf(x.w,1)} wk · ${nf(x.d,1)}%</dd>${x.vx?`<dt>Breakout volume</dt><dd>${nf(x.vx,1)}× avg</dd>`:''}</dl>
     <button type="button" data-pzi="${i}">Size this</button></div>`).join('')}</div>`:''}
   <p class="small" style="margin:10px 0 0">${Object.keys(SIGS).filter(k=>r[k]).map(k=>`<span class="sig" style="color:${SIGS[k][1]}">${SIGS[k][0]}</span>`).join('')||'No signal today.'}</p>
-  <p class="small" style="margin:6px 0 0">${e===r.flagEntry&&r.flagBO?'Daily flag entry / stop (today\'s low, max 4%)':e===r.flagPivot&&r.flag?'Daily flag: buy above the 3-day high / stop at most 4% below (use the entry day\'s low if it is closer)':r.pause?'Pause high / low':'10-day base high / low'}: <b style="color:var(--ink)">₹${nf(e,2)}</b> / ₹${nf(s,2)}</p>
+  <p class="small" style="margin:6px 0 0">${e===r.flagEntry&&r.flagBO?'Daily flag entry / stop (today\'s low, max 4%)':e===r.flagPivot&&r.flag?'Daily flag: buy above the 3-day high / stop at most 4% below (use the entry day\'s low if it is closer)':e===r.tidEntry&&r.tidBO?'Tight inside day entry / stop (today\'s low, max 4%)':e===r.tidPivot&&r.tid?'Tight inside day: buy above today\'s high / stop at most 4% below (use the entry day\'s low if it is closer)':r.pause?'Pause high / low':'10-day base high / low'}: <b style="color:var(--ink)">₹${nf(e,2)}</b> / ₹${nf(s,2)}</p>
   <div class="acts"><button id="toSizer">Use in position sizer</button></div>`;
   const toSz=(en,st)=>{if(!(en>st))return;$('pEn').value=en;$('pSl').value=st;setDir('long');pctFromSl();sizer();document.getElementById('pz').scrollIntoView({behavior:'smooth',block:'center'})};
   $('toSizer').onclick=()=>toSz(e,s);
   el.querySelectorAll('[data-pzi]').forEach(b=>b.onclick=()=>{const x=r.pats[+b.dataset.pzi];toSz(x.p,+(x.p*0.92).toFixed(2))});
 }
 function cmpSummary(){
-  const C=S.meta.compass,ch=[[C.breakouts,'breakouts (BO)','breakout'],[C.pauses,'tight-pause arrows','pause'],[C.flags??0,'daily flags','flag'],[C.flagBO??0,'flags triggered','flagBO'],[C.pocket??0,'pocket pivots','pocket'],[C.setups,'contraction setups','setup'],[C.rsNH,'RS line new highs','rsNH'],[C.wTight,'3 weeks tight','wTight']];
+  const C=S.meta.compass,ch=[[C.breakouts,'breakouts (BO)','breakout'],[C.pauses,'tight-pause arrows','pause'],[C.flags??0,'daily flags','flag'],[C.flagBO??0,'flags triggered','flagBO'],[C.tids??0,'tight inside days','tid'],[C.tidBO??0,'inside days triggered','tidBO'],[C.pocket??0,'pocket pivots','pocket'],[C.setups,'contraction setups','setup'],[C.rsNH,'RS line new highs','rsNH'],[C.wTight,'3 weeks tight','wTight']];
   const pn=C.patternsNear||{},pch=[[C.patternBO??0,'pattern breakouts','_bo'],[C.patternZone??0,'in buy zone','_z'],[pn.cwh??0,'cups with handle','cwh'],[pn.cup??0,'cups','cup'],[pn.db??0,'double bottoms','db'],[pn.vcp??0,'VCPs','vcp'],[pn.flat??0,'flat bases','flat'],[pn.htf??0,'high tight flags','htf'],[pn.ipo??0,'IPO bases','ipo']];
   $('cmpSum').innerHTML=ch.map(c=>`<button type="button" class="chip" data-cf="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+pch.map(c=>`<button type="button" class="chip" data-cp="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+`<button type="button" class="chip" data-cf="stage2"><b>${nf(100*C.stage2/Math.max(C.scored,1),0)}%</b>in Stage 2 (${C.stage2})</button><button type="button" class="chip" data-cmin="${C.strong}"><b>${C.strongCount}</b>strongly favourable</button>`;
   const top=ST().filter(r=>r.breakout||r.pause).length;
   $('hCmp').textContent=top?`Setup scanner: ${C.breakouts} breakout${C.breakouts===1?'':'s'} and ${C.pauses} tight-pause arrow${C.pauses===1?'':'s'} today`:`Setup scanner: ${C.setups} contraction setup${C.setups===1?'':'s'} forming`;
 }
 const csvOf={
-  cmp:()=>toCsv(lists.cmp.map(r=>({...r,patterns:(r.pats||[]).map(x=>`${PN()[x.k]} pivot ${x.p} (${x.s==='bo'?'breakout today':x.s==='z'?'buy zone':'forming'})`).join('; ')})),['symbol','name','industry','close','score','condition','patterns','breakout','pause','flag','flagBO','pocket','setup','rsNH','rsNHbp','wTight','rsNL','rsStage','stage','rsi','baseDepth','ret21','instCount','stExtPct','ltExtPct','pivot','stop','pausePivot','pauseStop','flag','flagPivot','flagStop','flagBO','flagEntry','flagBOStop','rs']),
+  cmp:()=>toCsv(lists.cmp.map(r=>({...r,patterns:(r.pats||[]).map(x=>`${PN()[x.k]} pivot ${x.p} (${x.s==='bo'?'breakout today':x.s==='z'?'buy zone':'forming'})`).join('; ')})),['symbol','name','industry','close','score','condition','patterns','breakout','pause','flag','flagBO','pocket','setup','rsNH','rsNHbp','wTight','rsNL','rsStage','stage','rsi','baseDepth','ret21','instCount','stExtPct','ltExtPct','pivot','stop','pausePivot','pauseStop','flag','flagPivot','flagStop','flagBO','flagEntry','flagBOStop','tid','tidPivot','tidStop','tidBO','tidEntry','tidBOStop','rs']),
   scan:()=>toCsv(lists.scan,['symbol','name','industry','close','r'+$('sDays').value,'rs','offHigh','turnoverCr']),
   ladp:()=>toCsv(lists.ladp,['symbol','name','industry','close','chg','r20','rs','offHigh']),
   indp:()=>toCsv(lists.indp,['symbol','name','industry','close','chg','r20','rs','offHigh','at3m','above50']),
