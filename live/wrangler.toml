@@ -16,4 +16,4 @@ id = "__KV_ID__"                 # filled in by the deploy workflow (namespace "
 [triggers]
 # Every 15 minutes, 03:00–10:45 UTC (08:30–16:15 IST), Mon–Fri; the Worker itself only refreshes
 # between 09:14 and 15:36 IST.
-crons = ["*/15 3-10 * * 1-5"]
+crons = ["*/15 3-10 * * MON-FRI"]   # names, not numbers: in Cloudflare cron 1 = Sunday (1-5 skipped Fridays)
