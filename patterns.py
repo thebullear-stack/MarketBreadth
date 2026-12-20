@@ -20,6 +20,8 @@ BASE_MAX_BARS = 325      # 65 weeks
 BASE_MIN_BARS = 25       # 5 weeks
 BASE_MAX_DEPTH = 0.50
 FLAT_MAX_DEPTH = 0.15
+CUP_MID_SHARE = 0.85      # share of the cup's middle closes that must sit below its midpoint
+CUP_MIN_BARS = 30         # 6 weeks
 PIVOT_STRENGTH = 9       # swing points for double bottoms, as the indicator
 ZONE = 0.05
 STOP = 0.08
@@ -67,9 +69,9 @@ def base_at(h, l, t):
 
 def cup_at(c, h, l, t, b):
     """Cup inside base b: 6+ weeks (30 bars), 8-50% deep, price back in the upper half, and a rounded
-    'U': most early closes above the midpoint, 90% of the middle closes below it, low in the middle."""
+    'U': most early closes above the midpoint, CUP_MID_SHARE of the middle closes below it, low in the middle."""
     s, top, low, li, n = b["s"], b["top"], b["low"], b["li"], b["bars"]
-    if n < 30 or not (0.08 <= b["depth"] <= 0.50):
+    if n < CUP_MIN_BARS or not (0.08 <= b["depth"] <= 0.50):
         return False
     mid = low + (top - low) * 0.5
     if h[t] < mid:
@@ -78,10 +80,25 @@ def cup_at(c, h, l, t, b):
     third, fourth = n // 3, n // 4
     left3, mid3 = cl[:third], cl[third:2 * third]
     left4, mid4 = cl[:fourth], cl[fourth:3 * fourth]
-    by_third = np.mean(left3 >= mid) >= 0.3 and np.mean(mid3 <= mid) >= 0.9
-    by_fourth = np.mean(left4 >= mid) >= 0.3 and np.mean(mid4 <= mid) >= 0.9
+    by_third = np.mean(left3 >= mid) >= 0.3 and np.mean(mid3 <= mid) >= CUP_MID_SHARE
+    by_fourth = np.mean(left4 >= mid) >= 0.3 and np.mean(mid4 <= mid) >= CUP_MID_SHARE
     rounded = s + 0.15 * n <= li <= s + 0.85 * n
     return bool((by_third or by_fourth) and rounded)
+
+
+def inner_cup_at(c, h, l, t, after):
+    """Largest cup that started after bar `after` (the main base's high)."""
+    for s in range(after + 1, t - CUP_MIN_BARS + 1):
+        top = h[s]
+        if not top >= np.nanmax(h[s:t]) or top < np.nanmax(h[max(0, s - 24):s + 1]):
+            continue
+        if top < 1.2 * np.nanmin(l[max(0, s - 77):s + 1]):
+            continue
+        li = s + int(np.nanargmin(l[s:t + 1]))
+        b = {"s": s, "top": top, "low": l[li], "li": li, "depth": (top - l[li]) / top, "bars": t - s}
+        if cup_at(c, h, l, t, b):
+            return b
+    return None
 
 
 def handle_at(h, l, v, t, b):
@@ -220,18 +237,22 @@ def patterns_at(c, h, l, v, t, ph, pl, first, sma):
     """All patterns whose pivot is live at bar t: {code: (pivot, depth, bars)}."""
     out = {}
     b = base_at(h, l, t)
-    if b:
-        db = double_bottom_at(h, l, t, b, ph, pl)
-        if cup_at(c, h, l, t, b):
-            hd = handle_at(h, l, v, t, b)
-            if hd:
-                out["cwh"] = (hd["pivot"], b["depth"], b["bars"])
-            else:
-                out["cup"] = (b["top"], b["depth"], b["bars"])
-        elif db:
-            out["db"] = (db["pivot"], db["depth"], db["bars"])
+    cup = b if b and cup_at(c, h, l, t, b) else None
+    db = double_bottom_at(h, l, t, b, ph, pl) if b and not cup else None
+    if not cup and not db and (b is None or b["depth"] > FLAT_MAX_DEPTH):
+        ws = max(0, t - BASE_MAX_BARS)                      # a newer, smaller cup inside an old base
+        if t - ws > CUP_MIN_BARS and not np.isnan(h[ws:t]).all():
+            cup = inner_cup_at(c, h, l, t, ws + int(np.nanargmax(h[ws:t])))
+    if cup:
+        hd = handle_at(h, l, v, t, cup)
+        if hd:
+            out["cwh"] = (hd["pivot"], cup["depth"], cup["bars"])
         else:
-            out["flat" if b["depth"] <= FLAT_MAX_DEPTH else "base"] = (b["top"], b["depth"], b["bars"])
+            out["cup"] = (cup["top"], cup["depth"], cup["bars"])
+    elif db:
+        out["db"] = (db["pivot"], db["depth"], db["bars"])
+    elif b:
+        out["flat" if b["depth"] <= FLAT_MAX_DEPTH else "base"] = (b["top"], b["depth"], b["bars"])
     vc = vcp_at(c, h, l, v, t, sma["50"][t], sma["200"][t], sma["200"][max(0, t - 20)])
     if vc:
         out["vcp"] = (vc["pivot"], vc["depth"], vc["bars"])
