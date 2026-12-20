@@ -373,10 +373,12 @@ footer p{max-width:85ch}
   <h2 id="hCmp">Setup scanner</h2>
   <p class="sub">The Momentum Compass indicator run on every listed stock after the close: a 9-point technical scorecard, the stock's stage, chart patterns (cup, cup with handle, double bottom, flat base, VCP and more) and today's entry signals. Click a score or a row to see the full scorecard; pivots and stops go straight into the position sizer.</p>
   <div class="chips" id="cmpSum"></div>
+  <p class="small" id="cmpPh" hidden style="margin:0 0 12px"></p>
   <form class="ctrl" id="cmpF">
     <label>Signal today<select id="cSig"><option value="">Any</option><option value="breakout">Contraction breakout (BO)</option><option value="pause">Tight-pause arrow (BUY)</option><option value="flag">Daily flag (buy above 3-day high tomorrow)</option><option value="flagBO">Daily flag triggered today</option><option value="tid">Tight inside day at 10 EMA (buy above today's high tomorrow)</option><option value="tidBO">Tight inside day triggered today</option><option value="setup">Contraction setup</option><option value="rsNHbp">RS new high before price</option><option value="rsNH">RS line new high</option><option value="wTight">3 weeks tight</option><option value="pocket">Pocket pivot</option><option value="rsNL">RS line new low</option><option value="stage2">In Stage 2 uptrend (weekly)</option></select></label>
     <label>Chart pattern<select id="cPat"><option value="">Any</option><option value="_bo">Pattern breakout today</option><option value="_z">In buy zone after a breakout</option><option value="_any">Any pattern</option><option value="cwh">Cup with handle</option><option value="cup">Cup</option><option value="db">Double bottom</option><option value="flat">Flat base</option><option value="base">Consolidation</option><option value="vcp">VCP</option><option value="htf">High tight flag</option><option value="ipo">IPO base</option></select></label>
     <label>Near pivot<select id="cNear"><option value="">Any distance</option><option value="3">Within 3%</option><option value="5">Within 5%</option><option value="10" selected>Within 10%</option><option value="15">Within 15%</option></select></label>
+    <label>Cup depth<select id="cDep"><option value="">Any depth</option><option value="15">15% or deeper</option></select></label>
     <label>Score at least<select id="cMin"></select></label>
     <label>RS stage<select id="cStage"><option value="">Any</option><option value="2">Stage 2 – Advance</option><option value="1">Stage 1 – Base</option><option value="3">Stage 3 – Top</option><option value="4">Stage 4 – Decline</option></select></label>
     <label>Industry<select id="cInd"><option value="">All industries</option></select></label>
@@ -909,10 +911,10 @@ function phaseDraw(){
   $('phSec').hidden=false;
   const R=P.rules,yd=d=>fd(d,{day:'numeric',month:'short',year:'2-digit'}),n=P.dd.length;
   $('hPh').innerHTML=`Market phase: <span class="phTag" style="background:${PHC[P.state]}">${esc(P.name)}</span>`;
-  const SUB={U:`The Nifty confirmed a new uptrend with a follow-through day${P.ftd?` on ${esc(yd(P.ftd))} (+${nf(P.ftdGain,1)}% on higher volume)`:''}. In the test, Daily flag trades did best in this phase: +1.1% a trade on average. Normal buying conditions.`,
-    P:`Selling is piling up: ${n} distribution days (Nifty down ${R.ddPct}%+ on higher volume) in the last ${R.ddLife} sessions. In the test, swing trades lost money in this phase (Daily flags −0.9% a trade). Fewer new buys, tighter stops; back to confirmed at ${R.unpress} or fewer.`,
-    R:`The Nifty is trying to bottom: day ${P.rallyDay} of a rally attempt from its low of ${nf(P.rallyLow,0)}. A follow-through day (rally day ${R.ftdDay} or later, Nifty up ${R.ftdPct}%+ on higher volume than the day before) confirms a new uptrend; a close below ${nf(P.rallyLow,0)} restarts the count. Daily flags averaged only +0.2% a trade here: go light.`,
-    C:`The uptrend has broken (${R.corr} distribution days, a ${R.drop}% fall from the high, or a failed follow-through). Protect capital and wait: the first up day starts a rally attempt, and a follow-through day confirms the next uptrend.`};
+  const SUB={U:`The Nifty confirmed a new uptrend with a follow-through day${P.ftd?` on ${esc(yd(P.ftd))} (+${nf(P.ftdGain,1)}% on higher volume)`:''}. In the test, Daily flags made +1.1% a trade and cup breakouts +1.7% in this phase. Normal buying conditions.`,
+    P:`Selling is piling up: ${n} distribution days (Nifty down ${R.ddPct}%+ on higher volume) in the last ${R.ddLife} sessions. In the test, swing trades lost money in this phase (Daily flags −0.9%, cup breakouts −0.5% a trade). Fewer new buys, tighter stops; back to confirmed at ${R.unpress} or fewer.`,
+    R:`The Nifty is trying to bottom: day ${P.rallyDay} of a rally attempt from its low of ${nf(P.rallyLow,0)}. A follow-through day (rally day ${R.ftdDay} or later, Nifty up ${R.ftdPct}%+ on higher volume than the day before) confirms a new uptrend; a close below ${nf(P.rallyLow,0)} restarts the count. Here cup breakouts did best of all phases (+3.3% a trade) while Daily flags made only +0.2%: favour cups, go light on flags.`,
+    C:`The uptrend has broken (${R.corr} distribution days, a ${R.drop}% fall from the high, or a failed follow-through). Cup breakouts lost 1.8% a trade in this phase. Protect capital and wait: the first up day starts a rally attempt, and a follow-through day confirms the next uptrend.`};
   $('phSub').innerHTML=SUB[P.state];
   const f=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
   $('phF').innerHTML=f('Since',`${esc(yd(P.since))} <span class="small">(${P.sessions} session${P.sessions===1?'':'s'})</span>`)+
@@ -929,7 +931,7 @@ function phaseDraw(){
   $('phS').onmousemove=ro;$('phS').onclick=ro;
   const cnt={};D.forEach(d=>cnt[d.ph]=(cnt[d.ph]||0)+1);
   $('phLeg').innerHTML=Object.keys(PHN).map(k=>`<span><i class="sw" style="background:${PHC[k]}"></i>${PHN[k]} <span class="small">${cnt[k]||0} days</span></span>`).join('')+`<span>Black tick on top: distribution day · at the bottom: follow-through day</span>`;
-  $('phN').innerHTML=`Tested on the Nifty 2005–2026: the phase does <b>not</b> predict the next 1–3 months (returns after correction days were as good as after uptrend days), but it stepped aside for much of the deep falls (2008 −40% instead of −52%, 2011 −6% instead of −25%) and it sorts swing trades: Daily flags made +1.1% a trade in confirmed uptrends, +0.2% in rally attempts and −0.9% under pressure. Volume here is the total turnover of the ~1,000 breadth stocks. <a href="guide.html#phase">How it works</a>`;
+  $('phN').innerHTML=`Tested on the Nifty 2005–2026: the phase does <b>not</b> predict the next 1–3 months (returns after correction days were as good as after uptrend days), but it stepped aside for much of the deep falls (2008 −40% instead of −52%, 2011 −6% instead of −25%) and it sorts swing trades: Daily flags made +1.1% a trade in confirmed uptrends, +0.2% in rally attempts and −0.9% under pressure; cup breakouts +1.7%, +3.3%, −0.5% and −1.8% in a correction. Volume here is the total turnover of the ~1,000 breadth stocks. <a href="guide.html#phase">How it works</a>`;
 }
 function strips(){
   const D=days.slice(-125);
@@ -1064,24 +1066,25 @@ function log(){
 const SIGS={breakout:['BO','var(--up)'],pause:['BUY','var(--up)'],flagBO:['Flag BO','var(--up)'],flag:['Flag','var(--acc)'],tidBO:['TID BO','var(--up)'],tid:['Tight inside day','var(--acc)'],pocket:['Pocket pivot','var(--up)'],setup:['Setup','var(--acc)'],rsNHbp:['RS↑ before price','#2f6fdb'],rsNH:['RS new high','#2f6fdb'],wTight:['3WT','var(--mute)'],rsNL:['RS new low','var(--dn)']};
 const PN=()=>S.meta.compass.patternNames||{};
 const PST={bo:'breakout today',z:'in buy zone',f:'forming'};
-const patOK=(x,f,near)=>(!near||x.x>=-near)&&(f==='_any'||(f==='_bo'?x.s==='bo':f==='_z'?x.s==='z':x.k===f));
+const CUPK={cup:1,cwh:1},depOK=x=>!patDep||!CUPK[x.k]||x.d>=patDep;
+const patOK=(x,f,near)=>(!near||x.x>=-near)&&depOK(x)&&(f==='_any'||(f==='_bo'?x.s==='bo':f==='_z'?x.s==='z':x.k===f));
 const patChip=x=>`<span class="pat ${x.s==='f'?'':x.s}" title="${esc(PN()[x.k])}: pivot ₹${nf(x.p,2)}, ${PST[x.s]}">${esc(PN()[x.k])}${x.s==='bo'?' · BO':x.s==='z'?' · zone':''}</span>`;
 const STG={1:'Stage 1 – Base',2:'Stage 2 – Advance',3:'Stage 3 – Top',4:'Stage 4 – Decline',0:'Undefined'};
 const scoreCol=s=>{const c=S.meta.compass;return s>=c.strong?'#1f9d55':s>=c.favourable?'#8fd0a8':'#f4a77f'};
-let patF='',patNear=0;
+let patF='',patNear=0,patDep=0;
 const selPat=r=>patF?(r.pats||[]).find(x=>patOK(x,patF,patNear)):null;
 const entry=r=>{const x=selPat(r);if(x)return [x.p,+(x.p*0.92).toFixed(2)];const fs=$('cSig').value,oth=!r.pause&&!r.breakout&&!r.setup;if(r.flagBO&&(fs==='flagBO'||oth&&fs!=='flag'))return [r.flagEntry,r.flagBOStop];if(r.flag&&(fs==='flag'||oth&&fs!=='tid'&&fs!=='tidBO'))return [r.flagPivot,r.flagStop];if(r.tidBO&&(fs==='tidBO'||oth&&fs!=='tid'))return [r.tidEntry,r.tidBOStop];if(r.tid&&(fs==='tid'||oth))return [r.tidPivot,r.tidStop];return r.pause&&r.pausePivot?[r.pausePivot,r.pauseStop]:[r.pivot,r.stop]};
 let selCmp=store.get('cmpSel',null);
 function cmp(){
   const sig=$('cSig').value,min=+$('cMin').value||0,st=$('cStage').value,ind=$('cInd').value;
-  patF=$('cPat').value;patNear=+$('cNear').value||0;
-  store.set('cmp',{sig,min,st,ind,pat:patF,near:$('cNear').value});
+  patF=$('cPat').value;patNear=+$('cNear').value||0;patDep=+$('cDep').value||0;
+  store.set('cmp',{sig,min,st,ind,pat:patF,near:$('cNear').value,dep:$('cDep').value});
   const pri=r=>{const x=selPat(r);return (x?(x.s==='bo'?8:x.s==='z'?7:6):0)+(r.breakout?5:r.pause?4:r.flagBO?4:r.tidBO?4:r.flag?3.5:r.tid?3.5:r.setup?3:r.rsNHbp?2:r.rsNH?1:0)};
   const rows=ST().filter(r=>r.score!=null&&r.score>=min&&(!sig||r[sig])&&(!st||r.rsStage==st)&&(!ind||r.industry===ind)&&(!patF||selPat(r))).sort((a,b)=>pri(b)-pri(a)||(patF?(selPat(b).x-selPat(a).x):0)||b.score-a.score||(b.rs??0)-(a.rs??0));
   table('cmpT',[cSym,
     {h:'Score',f:r=>`<button class="scb" data-cs="${esc(r.symbol)}" style="background:${scoreCol(r.score)}" aria-label="Scorecard for ${esc(r.symbol)}">${r.score}/9</button>`},
     {h:'Signals',l:1,f:r=>Object.keys(SIGS).filter(k=>r[k]).map(k=>`<span class="sig" style="color:${SIGS[k][1]}">${SIGS[k][0]}</span>`).join('')||'<span class="small">–</span>'},
-    {h:'Pattern',l:1,f:r=>(r.pats||[]).filter(x=>!patNear||x.x>=-patNear).map(patChip).join('')||'<span class="small">–</span>'},
+    {h:'Pattern',l:1,f:r=>(r.pats||[]).filter(x=>(!patNear||x.x>=-patNear)&&depOK(x)).map(patChip).join('')||'<span class="small">–</span>'},
     cRs,{h:'RS stage',f:r=>r.rsStage?r.rsStage:'–'},
     {h:'Pivot',f:r=>nf(entry(r)[0],2)},{h:'Stop',f:r=>nf(entry(r)[1],2)},
     {h:'Risk',f:r=>{const[e,s]=entry(r);return e&&s?nf((e-s)/e*100,1)+'%':'–'}},cInd],rows,'cmp');
@@ -1121,7 +1124,12 @@ function card(){
   $('toSizer').onclick=()=>toSz(e,s);
   el.querySelectorAll('[data-pzi]').forEach(b=>b.onclick=()=>{const x=r.pats[+b.dataset.pzi];toSz(x.p,+(x.p*0.92).toFixed(2))});
 }
+const PHADV={U:'cup breakouts averaged +1.7% a trade and Daily flags +1.1%: normal buying.',
+  P:'cup breakouts (−0.5%) and Daily flags (−0.9%) both lost money on average: few new buys, tight stops.',
+  R:'cup breakouts did best here (+3.3% a trade) while Daily flags made only +0.2%: favour cups, go light on flags.',
+  C:'cup breakouts lost 1.8% a trade on average: wait for a rally attempt.'};
 function cmpSummary(){
+  const P=B&&B.meta.phase;if(P&&P.state){$('cmpPh').hidden=false;$('cmpPh').innerHTML=`<b>Market phase: <a href="#hPh" style="color:${PHC[P.state]}">${esc(P.name)}</a></b>. In the 2021–26 test, ${PHADV[P.state]} Cups 15% or deeper did better than shallow ones, and plain cups better than cups with a handle.`}
   const C=S.meta.compass,ch=[[C.breakouts,'breakouts (BO)','breakout'],[C.pauses,'tight-pause arrows','pause'],[C.flags??0,'daily flags','flag'],[C.flagBO??0,'flags triggered','flagBO'],[C.tids??0,'tight inside days','tid'],[C.tidBO??0,'inside days triggered','tidBO'],[C.pocket??0,'pocket pivots','pocket'],[C.setups,'contraction setups','setup'],[C.rsNH,'RS line new highs','rsNH'],[C.wTight,'3 weeks tight','wTight']];
   const pn=C.patternsNear||{},pch=[[C.patternBO??0,'pattern breakouts','_bo'],[C.patternZone??0,'in buy zone','_z'],[pn.cwh??0,'cups with handle','cwh'],[pn.cup??0,'cups','cup'],[pn.db??0,'double bottoms','db'],[pn.vcp??0,'VCPs','vcp'],[pn.flat??0,'flat bases','flat'],[pn.htf??0,'high tight flags','htf'],[pn.ipo??0,'IPO bases','ipo']];
   $('cmpSum').innerHTML=ch.map(c=>`<button type="button" class="chip" data-cf="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+pch.map(c=>`<button type="button" class="chip" data-cp="${c[2]}"><b>${c[0]}</b>${c[1]}</button>`).join('')+`<button type="button" class="chip" data-cf="stage2"><b>${nf(100*C.stage2/Math.max(C.scored,1),0)}%</b>in Stage 2 (${C.stage2})</button><button type="button" class="chip" data-cmin="${C.strong}"><b>${C.strongCount}</b>strongly favourable</button>`;
@@ -1238,7 +1246,7 @@ async function load(){
   if(S.meta.compass){
     $('cMin').innerHTML=[9,8,7,6,5,4,3,2,1,0].map(n=>`<option value="${n}">${n} of 9</option>`).join('');
     const cv=store.get('cmp',{min:S.meta.compass.favourable});
-    $('cMin').value=cv.min??S.meta.compass.favourable;if(cv.sig)$('cSig').value=cv.sig;if(cv.st)$('cStage').value=cv.st;if(cv.ind)$('cInd').value=cv.ind;if(cv.pat)$('cPat').value=cv.pat;if(cv.near!=null)$('cNear').value=cv.near;
+    $('cMin').value=cv.min??S.meta.compass.favourable;if(cv.sig)$('cSig').value=cv.sig;if(cv.st)$('cStage').value=cv.st;if(cv.ind)$('cInd').value=cv.ind;if(cv.pat)$('cPat').value=cv.pat;if(cv.near!=null)$('cNear').value=cv.near;if(cv.dep)$('cDep').value=cv.dep;
     $('cmpF').addEventListener('input',()=>{full.cmp=false;cmp()});$('cmpF').addEventListener('submit',e=>e.preventDefault());
     cmpSummary();cmp();
   }else $('compass').hidden=true;
