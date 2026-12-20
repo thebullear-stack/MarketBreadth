@@ -2,8 +2,15 @@ name: Breadth Live fetch
 
 # Started by the Breadth Live Worker every 15 minutes in market hours and by its "Refresh now"
 # button (5paisa refuses requests from Cloudflare's servers, so prices are fetched here).
+# Backup timer (added 20 Dec 2026, after the Worker's timer skipped all of Fri 18 Dec): GitHub's own
+# schedule, 7 minutes after the Worker's times, 09:22-15:37 IST. GitHub may start these late, so a
+# scheduled run outside 09:10-15:45 IST stops at once.
 # Fetches live quotes from 5paisa and writes them to the Worker's KV store. ~1 minute.
 on:
+  schedule:
+    - cron: "52 3 * * 1-5"            # 09:22 IST
+    - cron: "7,22,37,52 4-9 * * 1-5"  # 09:37 ... 15:22 IST
+    - cron: "7 10 * * 1-5"            # 15:37 IST (closing prices)
   workflow_dispatch:
     inputs:
       why:
@@ -23,18 +30,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
+      - name: Market hours check (scheduled runs only)
+        id: hours
+        run: |
+          m=$(TZ=Asia/Kolkata date +%H%M); d=$(TZ=Asia/Kolkata date +%u)
+          if [ "${{ github.event_name }}" = "schedule" ] && { [ "$d" -gt 5 ] || [ "$m" -lt 0910 ] || [ "$m" -gt 1545 ]; }; then
+            echo "Started at $m IST, outside market hours: skipping"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.hours.outputs.skip != '1'
         with:
           sparse-checkout: live
       - uses: actions/setup-python@v5
+        if: steps.hours.outputs.skip != '1'
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: live/requirements.txt
       - run: pip install -q -r live/requirements.txt
+        if: steps.hours.outputs.skip != '1'
       - name: Fetch live prices
+        if: steps.hours.outputs.skip != '1'
         env:
-          WHY: ${{ inputs.why }}
+          WHY: ${{ inputs.why || 'github backup timer' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FP_APP_NAME: ${{ secrets.FP_APP_NAME }}
