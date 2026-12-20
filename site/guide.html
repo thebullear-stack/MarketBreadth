@@ -67,6 +67,7 @@ footer{font-size:14px;color:var(--mute)}
   <p class="lede">Breadth asks one question: are most stocks joining the move, or only a few? This page shows how to read each part of the dashboard in about five minutes after the close, and how to turn it into a watchlist and a position size.</p>
   <div class="route" aria-label="Daily routine">
     <a href="#headline"><b>Read the headline</b><span>Today's read and the five key figures</span></a>
+    <a href="#phase"><b>Market phase</b><span>Uptrend, under pressure, correction or rally attempt</span></a>
     <a href="#ladder"><b>Highs against lows</b><span>Is the move broad or narrow?</span></a>
     <a href="#sessions"><b>The last 125 sessions</b><span>Is the trend in breadth turning?</span></a>
     <a href="#clusters"><b>Find the leaders</b><span>Which industries are making highs</span></a>
@@ -135,6 +136,27 @@ footer{font-size:14px;color:var(--mute)}
     <dt>Up / down 4%+</dt><dd>Stocks that rose or fell 4% or more today, with total advancers and decliners. Many 4% gainers and few losers is buying pressure.</dd>
     <dt>20-session thrust</dt><dd>Stocks up 25% or more over the last 20 sessions minus those down 25% or more. Rising thrust means momentum is spreading.</dd>
   </dl>
+</section>
+
+<section class="entry" id="phase">
+  <h2>Market phase</h2>
+  <p>The panel right under the headline puts the market in one of four phases, using the classic follow-through and distribution-day method on the Nifty 50. "Volume" is the total turnover of the ~1,000 liquid stocks the breadth counts, compared only over stocks traded on both days.</p>
+  <dl class="kv">
+    <dt>Distribution day</dt><dd>The Nifty closes down 0.2% or more on higher volume than the day before: big money selling. It counts for 25 sessions, or until the Nifty closes 5% above that day's close.</dd>
+    <dt>Confirmed uptrend</dt><dd>Starts with a follow-through day. Normal conditions for buying breakouts and swing setups.</dd>
+    <dt>Uptrend under pressure</dt><dd>5 or more distribution days in the last 25 sessions. Back to confirmed when they fall to 3 or fewer.</dd>
+    <dt>Market in correction</dt><dd>6 or more distribution days, or the Nifty 7% below the uptrend's high, or a close below the rally low within 15 sessions of the follow-through day (a failed follow-through).</dd>
+    <dt>Rally attempt</dt><dd>In a correction, the first up day after the lowest close is rally day 1. A close below that low restarts the count.</dd>
+    <dt>Follow-through day</dt><dd>Rally day 4 or later, the Nifty up 1.2% or more on higher volume than the day before. It confirms a new uptrend.</dd>
+  </dl>
+  <p>The strip shows the last year, one bar a day, in the phase colours; a black tick on top marks a distribution day and one at the bottom a follow-through day. Move across it (or tap) to read a day. The Telegram summary shows the phase next to the read.</p>
+  <p><b>What the test showed</b> (Nifty 2005–2026, NSE turnover; the settings above were the best balance out of 60 tried):</p>
+  <ul>
+    <li><b>It does not forecast the next 1–3 months.</b> The Nifty did as well in the 20 and 60 sessions after correction and rally-attempt days as after uptrend days: bottoms come when things look worst.</li>
+    <li><b>It sidesteps much of the deep falls.</b> Holding the Nifty only in uptrends (cash otherwise) made about the same 13% a year as always holding it, with 60% of the time invested: 2008 −40% instead of −52%, 2011 −6% instead of −25%, 2020 +53% instead of +15%. Since 2015 the worst fall was −13% instead of −38%. It still got caught by several failed follow-through days in 2008.</li>
+    <li><b>It sorts swing trades.</b> Daily flag trades (2020–26) made +1.1% a trade when bought in a confirmed uptrend, +0.2% in a rally attempt and −0.9% under pressure. For the plain screener and tight inside days it made no clear difference.</li>
+  </ul>
+  <p class="tip">Use it as a traffic light for new buys and position size, not as a forecast. The momentum portfolio keeps its own month-end Nifty-above-200-day filter, which tested better for that strategy.</p>
 </section>
 
 <section class="entry" id="chart">

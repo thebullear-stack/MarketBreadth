@@ -621,6 +621,87 @@ def nifty_history(tries: int = 4) -> pd.Series:
 
 # --------------------------------------------------------------------------- metrics
 
+
+# Market phase from the Nifty's price and the market's volume (the classic follow-through /
+# distribution-day method). Tested 2005-2026 on NSE data: it does not predict the next 1-3 months,
+# but it sat out much of the deep falls (2008 -40% vs -52%, 2011 -6% vs -25%) and Daily-flag trades
+# did best in a confirmed uptrend (+1.1% a trade vs +0.2% in rally attempts, -0.9% under pressure).
+PHASE = {"ddPct": 0.2,      # distribution day: Nifty down at least 0.2% on higher volume
+         "ddLife": 25,      # ... counts for 25 sessions
+         "ddCancel": 5.0,   # ... or until the Nifty closes 5% above that day's close
+         "pressure": 5,     # uptrend under pressure at 5 distribution days, back to confirmed at 3
+         "unpress": 3,
+         "corr": 6,         # correction at 6 distribution days,
+         "drop": 7.0,       # or a 7% fall from the uptrend's high, or a close below the rally low
+         "ftdPct": 1.2,     # follow-through day: rally day 4 or later, Nifty up 1.2%+ on higher volume
+         "ftdDay": 4}
+PHASE_NAMES = {"U": "Confirmed uptrend", "P": "Uptrend under pressure", "R": "Rally attempt",
+               "C": "Market in correction"}
+
+
+def market_phase(nifty: pd.Series, close: pd.DataFrame, volume: pd.DataFrame):
+    """Per-session phase (U/P/R/C) plus today's details. Volume = summed turnover of the given
+    stocks, compared only over stocks priced on both days (Yahoo sometimes drops bars)."""
+    if not len(nifty):
+        return None, None
+    y = (close * volume).reindex(nifty.index)
+    both = y.notna() & y.shift(1).notna() & (y > 0) & (y.shift(1) > 0)
+    vup = (y.where(both).sum(axis=1) > y.shift(1).where(both).sum(axis=1)).to_numpy()
+    c = nifty.to_numpy(float)
+    dates = [d.strftime("%Y-%m-%d") for d in nifty.index]
+    R = PHASE
+    st, dds, low, rlow, rday, hi = "C", [], c[0], None, 0, c[0]
+    ftd_low, ftd_t, since, last_ftd, rstart = None, -99, 0, None, None
+    rows = []
+    for t in range(len(c)):
+        ch = (c[t] / c[t - 1] - 1) * 100 if t else 0.0
+        isdd = bool(t and ch <= -R["ddPct"] and vup[t])
+        ftd = False
+        prev = st
+        dds = [i for i in dds if t - i < R["ddLife"] and c[t] < c[i] * (1 + R["ddCancel"] / 100)]
+        if st in ("U", "P"):
+            if isdd:
+                dds.append(t)
+            hi = max(hi, c[t])
+            k = len(dds)
+            if (k >= R["corr"] or c[t] <= hi * (1 - R["drop"] / 100)
+                    or (ftd_low is not None and t - ftd_t <= 15 and c[t] < ftd_low)):
+                st, low, rday = "C", c[t], 0
+            elif st == "U" and k >= R["pressure"]:
+                st = "P"
+            elif st == "P" and k <= R["unpress"]:
+                st = "U"
+        elif st == "C":
+            if c[t] < low:
+                low = c[t]
+            elif t and c[t] > c[t - 1]:
+                st, rlow, rday, rstart = "R", low, 1, t
+        elif st == "R":
+            if c[t] < rlow:
+                st, low, rday = "C", c[t], 0
+            else:
+                rday += 1
+                if rday >= R["ftdDay"] and ch >= R["ftdPct"] and vup[t]:
+                    st, ftd, dds, hi, ftd_low, ftd_t, last_ftd = "U", True, [], c[t], rlow, t, t
+        if st != prev:
+            since = t
+        rows.append((st, len(dds) if st in ("U", "P") else 0, int(isdd), int(ftd)))
+    df = pd.DataFrame(rows, index=nifty.index, columns=["ph", "ddN", "ddd", "ftd"])
+    t = len(c) - 1
+    info = {"asOf": dates[t], "state": st, "name": PHASE_NAMES[st], "since": dates[since], "sessions": t - since + 1,
+            "dd": [dates[i] for i in dds] if st in ("U", "P") else [],
+            "ftd": dates[last_ftd] if last_ftd is not None else None,
+            "ftdGain": round((c[last_ftd] / c[last_ftd - 1] - 1) * 100, 2) if last_ftd else None,
+            "rallyDay": rday if st == "R" else None,
+            "rallyStart": dates[rstart] if st == "R" and rstart is not None else None,
+            "rallyLow": round(float(rlow), 2) if st == "R" else None,
+            "low": round(float(low), 2) if st == "C" else None,
+            "high": round(float(hi), 2) if st in ("U", "P") else None,
+            "offHigh": round((c[t] / hi - 1) * 100, 2) if st in ("U", "P") else None,
+            "rules": R}
+    return df, info
+
+
 def market_read(pct50: float, net1m: int, thrust: int) -> str:
     """Plain rule, kept simple so you can tune it.
     Strong : 60%+ of stocks above their 50-day average and more 1-month highs than lows.
@@ -1298,6 +1379,11 @@ def main() -> None:
     comp = compass.compute({k: v[list_syms] for k, v in p.items()}, nifty, bench21)
     # Nifty close per session, for the dashboard's "what happened next" breadth-zone history.
     breadth["nifty"] = nifty.reindex(breadth.index).ffill(limit=3).round(2) if len(nifty) else np.nan
+    phase_df, phase = market_phase(nifty[nifty.index <= p["close"].index[-1]],
+                                   p["close"][breadth_syms], p["volume"][breadth_syms])
+    if phase_df is not None:
+        breadth = breadth.join(phase_df.reindex(breadth.index))
+        print(f"  Market phase: {phase['name']} since {phase['since']}, {len(phase['dd'])} distribution days")
     stocks = stocks.merge(comp.reset_index(), on="symbol", how="left")
     print("Early leaders...")
     el = early_leaders({k: v[list_syms] for k, v in p.items()}, nifty)
@@ -1347,6 +1433,7 @@ def main() -> None:
         "lookbacks": LOOKBACKS, "thresholds": THRESHOLDS,
         "adjusted": [e for e in adjusted if e["symbol"] in set(list_syms)],
         "compass": cs,
+        "phase": phase,
     }
     # Never replace newer published data with older data. A late or night-time run can get an
     # incomplete latest day from Yahoo; that day is then dropped and the build ends a day early.

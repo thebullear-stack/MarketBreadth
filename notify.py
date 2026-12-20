@@ -98,6 +98,15 @@ def momentum_lines(as_of: str, prev: str | None, days: list | None = None) -> li
     return out + [f"{filt} → stay invested", f"Buy ({len(buy)}): {full(buy)}", f"Sell ({len(sell)}): {full(sell)}"]
 
 
+def phase_txt(ph: dict | None) -> str:
+    """' · Phase: Confirmed uptrend (2 distribution days)' etc., empty if the build had no phase."""
+    if not ph or not ph.get("state"):
+        return ""
+    extra = {"U": f"{len(ph['dd'])} distribution days", "P": f"{len(ph['dd'])} distribution days",
+             "R": f"day {ph.get('rallyDay')}", "C": ""}[ph["state"]]
+    return f" · Phase: <b>{e(ph['name'])}</b>" + (f" ({e(extra)})" if extra else "")
+
+
 def build_message() -> tuple[str, str]:
     B = json.loads((DATA / "breadth.json").read_text(encoding="utf-8"))
     S = json.loads((DATA / "stocks.json").read_text(encoding="utf-8"))
@@ -116,7 +125,7 @@ def build_message() -> tuple[str, str]:
     net = L["nh1m"] - L["nl1m"]
     lines = [
         f"<b>NSE breadth · {e(date)}</b>",
-        f"Read: <b>{e(L['read'])}</b>",
+        f"Read: <b>{e(L['read'])}</b>" + phase_txt(B["meta"].get("phase")),
         e(ticker),
         "",
         f"Above 50-day: <b>{L['pct50']:.1f}%</b> ({sg(L['pct50'] - P['pct50'])} pts in 5 days)",

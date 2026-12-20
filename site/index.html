@@ -102,6 +102,10 @@ svg text{font:13px Geist,system-ui,sans-serif;fill:var(--mute);paint-order:strok
 .lb i{display:block;height:16px;border-radius:2px;min-width:2px}
 .lb[data-lk]{cursor:pointer;border-radius:4px}.lb[data-lk]:hover,.lb.sel{outline:2px solid var(--acc);outline-offset:2px}
 .lb b{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.phF{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 18px;margin:0 0 16px}.phF div{border-left:2px solid var(--rule);padding-left:10px}.phF dt{font-size:13px;color:var(--mute)}.phF dd{margin:2px 0 0;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}.phF dd .small{font-weight:400}
+.phS{display:flex;height:30px;gap:0;cursor:crosshair}.phS div{flex:1 1 0;min-width:0}.phS .dd{box-shadow:inset 0 6px 0 var(--ink)}.phS .ftd{box-shadow:inset 0 -8px 0 var(--ink)}
+.phAx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:4px 0 6px}
+.phTag{display:inline-block;padding:1px 10px;border-radius:999px;color:#fff;font-size:.9em}
 .cells{display:grid;grid-template-columns:repeat(25,minmax(0,1fr));gap:2px}
 .cells div{aspect-ratio:1;border-radius:2px}
 .thr{display:flex;align-items:center;gap:1px;flex:1;min-height:120px;margin-top:14px;position:relative}
@@ -210,13 +214,24 @@ footer p{max-width:85ch}
 </div></header>
 <nav class="jump" aria-label="Sections"><div class="wrap">
   <div class="jl">
-    <a href="#hChart">Chart</a><a href="#hNext">What next</a><a href="#hLad">Highs/lows</a><a href="#hInd">Industries</a><a href="#hRot">Rotation</a><a href="#hBroad">Momentum scan</a><a href="#h52">52W highs</a><a href="#hRs">RS</a><a href="#hMp">Momentum portfolio</a><a href="#hCmp">Setup scanner</a><a href="#hEl">Early leaders</a><a href="#hSig">Track record</a><a href="#hLog">Day by day</a><a href="#hPz">Sizer</a><a href="guide.html">Guide</a>
+    <a href="#hPh">Phase</a><a href="#hChart">Chart</a><a href="#hNext">What next</a><a href="#hLad">Highs/lows</a><a href="#hInd">Industries</a><a href="#hRot">Rotation</a><a href="#hBroad">Momentum scan</a><a href="#h52">52W highs</a><a href="#hRs">RS</a><a href="#hMp">Momentum portfolio</a><a href="#hCmp">Setup scanner</a><a href="#hEl">Early leaders</a><a href="#hSig">Track record</a><a href="#hLog">Day by day</a><a href="#hPz">Sizer</a><a href="guide.html">Guide</a>
   </div>
   <form class="look" id="lookF" role="search"><input id="lookQ" list="lookL" type="search" placeholder="Find a stock  ( / )" aria-label="Find a stock: symbol or name" autocomplete="off"><datalist id="lookL"></datalist></form>
 </div></nav>
 
 <dialog id="card" aria-labelledby="cdH"><div id="cdB"></div></dialog>
 <main>
+<section class="band tight" id="phSec" hidden style="padding-top:24px"><div class="wrap panel">
+  <h2 id="hPh">Market phase</h2>
+  <p class="sub" id="phSub"></p>
+  <dl class="phF" id="phF"></dl>
+  <div class="phS" id="phS" aria-hidden="true"></div>
+  <div class="phAx" id="phAx"></div>
+  <div class="readout" id="phRo">Move across the strip to read a day.</div>
+  <div class="legend" id="phLeg"></div>
+  <p class="small" id="phN" style="margin:10px 0 0"></p>
+</div></section>
+
 <section class="band"><div class="wrap">
   <div class="chartHead">
     <div><h2 id="hChart">Breadth against the market</h2>
@@ -886,6 +901,36 @@ function months(){
   const mx=Math.max(...M.map(m=>Math.abs(m.avg)),1);
   $('mthr').innerHTML=M.reverse().map(m=>{const w=Math.abs(m.avg)/mx*50;return `<div class="mrow" title="${m.n} sessions"><span>${esc(fd(m.k+'-01',{month:'short',year:'2-digit'}))}</span><span class="dbar"><i style="${m.avg>=0?`left:50%;width:${w}%;background:var(--up)`:`right:50%;width:${w}%;background:var(--dn)`}"></i></span><b>${sg(m.avg,0)}</b><span>↑${m.up} ↓${m.dn}</span></div>`}).join('');
 }
+// ---- Market phase: build.py market_phase() (follow-through / distribution-day method on the Nifty,
+// volume = summed turnover of the breadth stocks).
+const PHC={U:'var(--up)',P:'var(--acc)',R:'#2f6fdb',C:'var(--dn)'},PHN={U:'Confirmed uptrend',P:'Uptrend under pressure',R:'Rally attempt',C:'Market in correction'};
+function phaseDraw(){
+  const P=B.meta.phase;if(!P||!P.state)return;
+  $('phSec').hidden=false;
+  const R=P.rules,yd=d=>fd(d,{day:'numeric',month:'short',year:'2-digit'}),n=P.dd.length;
+  $('hPh').innerHTML=`Market phase: <span class="phTag" style="background:${PHC[P.state]}">${esc(P.name)}</span>`;
+  const SUB={U:`The Nifty confirmed a new uptrend with a follow-through day${P.ftd?` on ${esc(yd(P.ftd))} (+${nf(P.ftdGain,1)}% on higher volume)`:''}. In the test, Daily flag trades did best in this phase: +1.1% a trade on average. Normal buying conditions.`,
+    P:`Selling is piling up: ${n} distribution days (Nifty down ${R.ddPct}%+ on higher volume) in the last ${R.ddLife} sessions. In the test, swing trades lost money in this phase (Daily flags −0.9% a trade). Fewer new buys, tighter stops; back to confirmed at ${R.unpress} or fewer.`,
+    R:`The Nifty is trying to bottom: day ${P.rallyDay} of a rally attempt from its low of ${nf(P.rallyLow,0)}. A follow-through day (rally day ${R.ftdDay} or later, Nifty up ${R.ftdPct}%+ on higher volume than the day before) confirms a new uptrend; a close below ${nf(P.rallyLow,0)} restarts the count. Daily flags averaged only +0.2% a trade here: go light.`,
+    C:`The uptrend has broken (${R.corr} distribution days, a ${R.drop}% fall from the high, or a failed follow-through). Protect capital and wait: the first up day starts a rally attempt, and a follow-through day confirms the next uptrend.`};
+  $('phSub').innerHTML=SUB[P.state];
+  const f=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  $('phF').innerHTML=f('Since',`${esc(yd(P.since))} <span class="small">(${P.sessions} session${P.sessions===1?'':'s'})</span>`)+
+    (P.state==='U'||P.state==='P'?f(`Distribution days (${R.ddLife} sessions)`,`${n} <span class="small">${n?esc(P.dd.map(d=>fd(d,{day:'numeric',month:'short'})).join(', ')):'none'}</span>`)+f('Nifty from uptrend high',`${sg(P.offHigh,1)}% <span class="small">(correction at −${R.drop}%)</span>`):'')+
+    (P.state==='R'?f('Rally attempt',`day ${P.rallyDay} <span class="small">since ${esc(yd(P.rallyStart))}</span>`)+f('Must hold',`${nf(P.rallyLow,0)} <span class="small">(the low)</span>`):'')+
+    (P.state==='C'?f('Correction low so far',nf(P.low,0)):'')+
+    f('Last follow-through day',P.ftd?`${esc(yd(P.ftd))} <span class="small">+${nf(P.ftdGain,1)}%</span>`:'–')+
+    f('Data as of',esc(yd(P.asOf)));
+  const D=days.slice(-250).filter(d=>d.ph);
+  $('phS').innerHTML=D.map((d,i)=>`<div data-i="${i}" class="${d.ftd?'ftd':d.ddd?'dd':''}" style="background:${PHC[d.ph]}"></div>`).join('');
+  $('phAx').innerHTML=D.length?`<span>${esc(yd(D[0].date))}</span><span>${esc(yd(D.at(-1).date))}</span>`:'';
+  const ro=e=>{const c=e.target.closest('[data-i]');if(!c)return;const d=D[+c.dataset.i];
+    $('phRo').innerHTML=`<b>${esc(fd(d.date,{weekday:'short',day:'numeric',month:'short',year:'2-digit'}))}</b> · ${esc(PHN[d.ph])}${d.ph==='U'||d.ph==='P'?` · ${d.ddN} distribution day${d.ddN===1?'':'s'}`:''}${d.ddd?' · <b>distribution day</b>':''}${d.ftd?' · <b>follow-through day</b>':''}${d.nifty?` · Nifty ${nf(d.nifty,0)}`:''}`};
+  $('phS').onmousemove=ro;$('phS').onclick=ro;
+  const cnt={};D.forEach(d=>cnt[d.ph]=(cnt[d.ph]||0)+1);
+  $('phLeg').innerHTML=Object.keys(PHN).map(k=>`<span><i class="sw" style="background:${PHC[k]}"></i>${PHN[k]} <span class="small">${cnt[k]||0} days</span></span>`).join('')+`<span>Black tick on top: distribution day · at the bottom: follow-through day</span>`;
+  $('phN').innerHTML=`Tested on the Nifty 2005–2026: the phase does <b>not</b> predict the next 1–3 months (returns after correction days were as good as after uptrend days), but it stepped aside for much of the deep falls (2008 −40% instead of −52%, 2011 −6% instead of −25%) and it sorts swing trades: Daily flags made +1.1% a trade in confirmed uptrends, +0.2% in rally attempts and −0.9% under pressure. Volume here is the total turnover of the ~1,000 breadth stocks. <a href="guide.html#phase">How it works</a>`;
+}
 function strips(){
   const D=days.slice(-125);
   $('cells').innerHTML=D.map(d=>`<div style="background:${READS[d.read]}" title="${esc(fd(d.date))}: ${esc(d.read)}, ${nf(d.pct50,0)}% above 50-day"></div>`).join('');
@@ -1169,7 +1214,7 @@ async function load(){
   ticker();figures();
   $('leg').innerHTML=`<span><i class="sw" style="background:var(--ink)"></i>Equal-weight index (period start = 100)</span><span><i class="sw" style="background:var(--acc)"></i>% above 50-day average</span>`+Object.entries(READS).map(([k,c])=>`<span><i class="sw" style="background:${c}"></i>${k}</span>`).join('');
   const ro=new ResizeObserver(chart);ro.observe($('ch'));
-  ladder();months();strips();industries();log();nextUp();rotation();
+  phaseDraw();ladder();months();strips();industries();log();nextUp();rotation();
   fetch('data/momentum.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(m=>{MP=m;mpDraw()}).catch(()=>{});
   {const g=store.get('sig',{P:125,K:''});$('sigK').innerHTML+=Object.entries(SIGN).map(([k,n])=>`<option value="${k}">${esc(n)}</option>`).join('');
    $('sigP').value=g.P;$('sigK').value=g.K;['sigP','sigK'].forEach(i=>$(i).onchange=sigDraw);}
