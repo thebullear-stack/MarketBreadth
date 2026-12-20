@@ -104,6 +104,39 @@ def three_weeks_tight(wc: pd.Series, week_complete: bool) -> bool:
     return bool(np.all(np.abs(ch) <= TIGHT3_PCT))
 
 
+
+# ---- Daily flag (VCPSWING "Trading Daily Flags" swing setup), tested 2020-26 on ~1,300 stocks:
+# full setup with a 3-day range <= 1 ATR made +0.67% a trade before costs (26% winners, losers capped
+# by a stop at most 4% below entry), positive in 5 of 6 years. The plain screener alone ~ break-even.
+FLAG_PUSH = 0.20        # best 5-session rise within the last 15 sessions
+FLAG_MIN_CR = 10        # 30-day average turnover, Rs crore
+FLAG_MAX_STOP = 0.04    # stop = entry day's low, never more than 4% below entry ...
+FLAG_MIN_STOP = 0.015   # ... and at least 1.5% below it
+
+
+def daily_flags(o, h, l, c, v) -> dict:
+    """Wide frames: setup (flag formed at the close: watch for a break of piv next session),
+    piv (3-session high), trig (yesterday's setup broke its pivot today), entry, stop (for trig)."""
+    e10, e20, e50 = (c.ewm(span=n, adjust=False).mean() for n in (10, 20, 50))
+    pc = c.shift(1)
+    tr = np.maximum(h - l, np.maximum((h - pc).abs(), (l - pc).abs()))
+    atrp = tr.rolling(14).mean() / c * 100
+    turn = (c * v).rolling(30).mean() / 1e7
+    low52 = l.rolling(250, min_periods=120).min()
+    push = (c / c.shift(5) - 1).rolling(15).max()
+    h3, l3 = h.rolling(3).max(), l.rolling(3).min()
+    rng3 = (h3 - l3) / c * 100
+    frozen = (h / l - 1 < 0.002).astype(float).rolling(5).max()
+    setup = ((turn >= FLAG_MIN_CR) & (c >= 50) & (c >= 1.5 * low52) & (e10 > e20) & (e20 > e50)
+             & (c > e20) & (atrp > 3) & (frozen == 0) & (push >= FLAG_PUSH)
+             & ((c / e10 - 1).abs() <= 0.03) & (l3 > e20) & (rng3 <= atrp))
+    ppiv = h3.shift(1)
+    trig = setup.shift(1, fill_value=False) & (h > ppiv)
+    entry = np.maximum(o, ppiv).where(trig)
+    stop = np.minimum(np.maximum(l, entry * (1 - FLAG_MAX_STOP)), entry * (1 - FLAG_MIN_STOP))
+    return {"setup": setup, "piv": h3, "trig": trig, "entry": entry, "stop": stop}
+
+
 def compute(p: dict[str, pd.DataFrame], nifty: pd.Series, bench_ret21: float | None) -> pd.DataFrame:
     """One row per stock with scorecard checks, score and today's signals."""
     o, h, l, c, v = (p[k] for k in ("open", "high", "low", "close", "volume"))
@@ -123,6 +156,9 @@ def compute(p: dict[str, pd.DataFrame], nifty: pd.Series, bench_ret21: float | N
     inst_candle = (v > 2 * vavg50) & (c / c.shift(1) - 1 >= 0.03) & (rng > 0) & ((c - l) / rng.replace(0, np.nan) >= 0.6)
     inst_count = inst_candle.rolling(20).sum()
     ret21 = (c / c.shift(21) - 1) * 100
+
+    fl = daily_flags(o, h, l, c, v)
+    fl = {k: x.iloc[-1] for k, x in fl.items()}
 
     nifty = nifty.reindex(c.index).ffill()
     last = c.index[-1]
@@ -238,5 +274,14 @@ def compute(p: dict[str, pd.DataFrame], nifty: pd.Series, bench_ret21: float | N
                 r["pause"] = True
                 r["pausePivot"] = round(float(np.nanmax(hs[t - 1:t + 1])), 2)
                 r["pauseStop"] = round(float(np.nanmin(ls[t - 1:t + 1])), 2)
+        # ---- daily flag: formed today (buy above the 3-day high tomorrow) / triggered today
+        r["flag"] = bool(fl["setup"].get(s, False))
+        if r["flag"]:
+            r["flagPivot"] = round(float(fl["piv"][s]), 2)
+            r["flagStop"] = round(float(fl["piv"][s]) * (1 - FLAG_MAX_STOP), 2)
+        r["flagBO"] = bool(fl["trig"].get(s, False))
+        if r["flagBO"]:
+            r["flagEntry"] = round(float(fl["entry"][s]), 2)
+            r["flagBOStop"] = round(float(fl["stop"][s]), 2)
         rows.append(r)
     return pd.DataFrame(rows).set_index("symbol")

@@ -268,6 +268,7 @@ footer{font-size:14px;color:var(--mute)}
   <p>Shows how the page's own signals worked out. Every signal is written to a log on the day it appears, at that day's closing price, and is never removed:</p>
   <ul>
     <li><b>Contraction breakout</b> and <b>Tight-pause BUY</b> from the setup scanner (with their own stops).</li>
+    <li><b>Daily flag trigger</b>: a Daily flag that went above its 3-day high, logged at the entry price (not the close) with the entry day's low as the stop, at most 4% below entry.</li>
     <li><b>Pattern breakout</b>: a cup, cup with handle, double bottom, flat base etc. going through its pivot (stop 8% below the pivot).</li>
     <li><b>Early leader (new on list)</b> and <b>Early leader breakout</b> (above the old peak).</li>
     <li><b>RS line high before price</b>: the RS line makes a 1-year high while the price has not.</li>
@@ -366,6 +367,8 @@ footer{font-size:14px;color:var(--mute)}
   <dl class="kv">
     <dt>BO</dt><dd>Contraction breakout: within 1–3 days of a tight contraction in a Stage 2 uptrend, price closed above the base high on volume at least 1.5 times average, with a green candle.</dd>
     <dt>BUY</dt><dd>Tight-pause arrow: after a run-up of 20%+ in 15 days, a short, quiet pause near the high; today price bounced off a rising 10-day EMA and closed above yesterday's high.</dd>
+    <dt>Flag</dt><dd>Daily flag (a short-term swing setup): a fast push, then a tight pause near the 10-day EMA. Details below.</dd>
+    <dt>Flag BO</dt><dd>A stock that was a Daily flag yesterday went above its 3-day high today: the entry. Entry = the 3-day high (or the open, if it opened above); stop = today's low, but never more than 4% below entry.</dd>
     <dt>Setup</dt><dd>Contraction setup: a tight base right now inside a Stage 2 uptrend, not extended. The pivot (base high) is the level to watch for a breakout; the base low is the stop reference.</dd>
     <dt>RS new high</dt><dd>The RS line (stock ÷ Nifty 50) is at its highest level of the last 250 sessions. <b>Before price</b> means the RS line got there while the price is still below its own high, often an early sign of leadership.</dd>
     <dt>3WT</dt><dd>3 weeks tight: three completed weekly closes, each within 1% of the week before. A quiet, tight pattern that often comes before a move.</dd>
@@ -373,6 +376,23 @@ footer{font-size:14px;color:var(--mute)}
     <dt>RS new low</dt><dd>The RS line is at its lowest level of the last 250 sessions: a laggard. Useful to avoid, or for short ideas.</dd>
     <dt>RS stage</dt><dd>1 base, 2 advance, 3 top, 4 decline, judged from the RS line against its moving averages. Stage 2 is where leaders spend their best runs.</dd>
   </dl>
+  <h3 id="flags">Daily flag</h3>
+  <p>A swing setup for fast movers: after a sharp push the stock rests sideways near its rising 10-day EMA (it corrects in time, not in price), then you buy when it goes above the high of the last 3 days. A stock is a <b>Flag</b> when all of these hold at the close:</p>
+  <ul>
+    <li><b>Push</b>: up 20% or more in some 5-session stretch within the last 15 sessions.</li>
+    <li><b>Trend</b>: 10-day EMA above the 20-day EMA, which is above the 50-day EMA; price above the 20-day EMA and at least 50% above its 52-week low.</li>
+    <li><b>Pause</b>: close within 3% of the 10-day EMA, the last 3 days' lows above the 20-day EMA, and the 3-day range (highest high to lowest low) no wider than one average daily range (ATR).</li>
+    <li><b>Mover</b>: ATR above 3% of the price, average turnover above ₹10 crore a day, price ₹50 or more, no circuit-locked days in the last week.</li>
+  </ul>
+  <p><b>Trading it</b>: next session, buy above the 3-day high (the pivot). Put the stop at that day's low, at most 4% below your entry (the scanner shows the 4% level until the entry day is known). Book a third at 3–5 times your risk and trail the rest with a close below the 10-day EMA. Exit fully after two upper circuits in a row, avoid entries just before results or big events, and prefer strong markets and leading sectors.</p>
+  <p><b>What the test showed</b> (2020–Dec 2026, about 1,300 stocks, every signal taken):</p>
+  <ul>
+    <li><b>About 120 trades a year</b>, 1–2 flags on a typical day.</li>
+    <li><b>About 1 in 4 trades won.</b> The typical trade lost about 3% (stopped out), and the profit came from the roughly 1 in 8 trades that ran past 3 times the risk.</li>
+    <li><b>Average +0.67% a trade before costs</b>, roughly +0.3–0.4% after brokerage, taxes and slippage. Profitable in 5 of 6 years (not in 2025).</li>
+    <li>The tight 3-day range is what makes it work. The screener alone (trend + ATR + turnover) was about break-even, and the version without the tightness filter lost money in 4 of 6 years. Volume drying up or an inside day did not help.</li>
+  </ul>
+  <p class="tip">The edge is small and needs many small losses in a row. Risk a small fixed amount per trade (for example 0.5% of capital) and look at each chart before buying. The setup is based on the "Trading Daily Flags" swing method. The <a href="#track">Signal track record</a> logs every <b>Flag BO</b> (backfilled for one year), so you can watch how it does from here on.</p>
   <h3>Chart patterns</h3>
   <p>Every listed stock is also checked for the classic bases. Each pattern gets a <b>pivot</b> (the buy point) and the same trade levels the indicator draws: a <b>buy zone</b> from the pivot to 5% above it, a <b>stop</b> 8% below the pivot and a <b>target</b> 20–25% above it.</p>
   <div class="scroll"><table>
