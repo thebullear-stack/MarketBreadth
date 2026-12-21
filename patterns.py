@@ -310,14 +310,14 @@ def scan_stock(c, h, l, v, dates=None):
     s200 = pd.Series(c).rolling(200, min_periods=120).mean().to_numpy()
     sma = {"10": s10, "50": s50, "200": s200}
     ph, pl = pivots(h, PIVOT_STRENGTH, True), pivots(l, PIVOT_STRENGTH, False)
-    vavg = pd.Series(v).rolling(50).mean().to_numpy()
+    vavg = pd.Series(v).rolling(50).mean().to_numpy()      # NaN until 50 sessions: test with > 0
     T = n - 1
     found = {}
     for code, (piv, depth, bars, geo) in patterns_at(c, h, l, v, T, ph, pl, first, sma).items():
         found[code] = {"k": code, "p": round(float(piv), 2), "d": round(100 * float(depth), 1),
                        "w": round(float(bars) / 5, 1), "s": "bo" if h[T] > piv else "f",
                        "x": round(100 * float(c[T] / piv - 1), 1),
-                       "vx": round(float(v[T] / vavg[T]), 1) if h[T] > piv and vavg[T] else None,
+                       "vx": round(float(v[T] / vavg[T]), 1) if h[T] > piv and vavg[T] > 0 else None,
                        "g": _geo(geo, dates)}
     # breakouts in the last 4 sessions that are still in the buy zone
     for back in range(1, 5):
@@ -331,7 +331,7 @@ def scan_stock(c, h, l, v, dates=None):
                 found[code] = {"k": code, "p": round(float(piv), 2), "d": round(100 * float(depth), 1),
                                "w": round(float(bars) / 5, 1), "s": "z", "ago": back,
                                "x": round(100 * float(c[T] / piv - 1), 1),
-                               "vx": round(float(v[t] / vavg[t]), 1) if vavg[t] else None,
+                               "vx": round(float(v[t] / vavg[t]), 1) if vavg[t] > 0 else None,
                                "g": _geo(geo, dates)}
     if "cwh" in found:                                      # a cup with handle replaces the plain cup
         found.pop("cup", None)

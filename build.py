@@ -187,6 +187,26 @@ INDUSTRY_NAMES = {
 PSU_BANKS = f"{NSE}/content/indices/ind_niftypsubanklist.csv"
 
 
+def _finite(x):
+    if isinstance(x, float):
+        return x if np.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return x
+
+
+def dumps(obj, **kw) -> str:
+    """json.dumps for the site's files. Browsers reject a whole file that contains NaN/Infinity (Python
+    writes and reads them happily; this took the site down on 21 Dec 2026), so those become null."""
+    try:
+        return json.dumps(obj, allow_nan=False, **kw)
+    except ValueError:
+        print("::warning::NaN/Infinity in site data replaced with null")
+        return json.dumps(_finite(obj), allow_nan=False, **kw)
+
+
 def get(url: str, tries: int = 4) -> requests.Response:
     for attempt in range(tries):
         try:
@@ -462,7 +482,7 @@ def _download_prices(symbol_tickers: dict[str, str], bse_codes: dict[str, str]) 
     tail = out["close"].notna().sum(axis=1).iloc[-4:]
     print("  stocks priced per day: " + ", ".join(f"{d.date()} {int(n)}" for d, n in tail.items()))
     try:   # small public diagnostic so a run's download can be checked without the Actions log
-        (OUT / "diag.json").write_text(json.dumps({"built": datetime.now(timezone.utc).isoformat(timespec="minutes"),
+        (OUT / "diag.json").write_text(dumps({"built": datetime.now(timezone.utc).isoformat(timespec="minutes"),
                                                    "pricedPerDay": {str(d.date()): int(n) for d, n in tail.items()},
                                                    "filledFromNSE": filled}))
     except Exception:
@@ -586,7 +606,7 @@ def ath_fields(p: dict[str, pd.DataFrame], yahoo: dict[str, str]) -> pd.DataFram
         time.sleep(2)
     if need:
         print(f"  all-time highs: refreshed {got}/{len(need)} from full history; {len(store)} on file")
-    ATH_FILE.write_text(json.dumps(store, separators=(",", ":")))
+    ATH_FILE.write_text(dumps(store, separators=(",", ":")))
     stored = pd.Series({s: store[s]["a"] for s in h.columns if s in store}, dtype=float)
     ath = pd.concat([stored.reindex(h.columns), hi7], axis=1).max(axis=1)   # new highs since the download
     roll = h.rolling(252, min_periods=20).max()
@@ -911,9 +931,9 @@ def build_refs(p: dict[str, pd.DataFrame], stocks: pd.DataFrame, uni: pd.DataFra
             r2(row.get("rs")), r2(row.get("score")),
             r2(row.get("pivot")) if setup else None, r2(row.get("stop")) if setup else None, pats])
         live_codes.append([codes[sym][0], codes[sym][1]])
-    (OUT / "refs.json").write_text(json.dumps({"asOf": as_of, "cols": REF_COLS, "rows": rows},
+    (OUT / "refs.json").write_text(dumps({"asOf": as_of, "cols": REF_COLS, "rows": rows},
                                               separators=(",", ":")))
-    (OUT / "live_codes.json").write_text(json.dumps({"asOf": as_of, "codes": live_codes}, separators=(",", ":")))
+    (OUT / "live_codes.json").write_text(dumps({"asOf": as_of, "codes": live_codes}, separators=(",", ":")))
     print(f"  live reference file: {len(rows)} stocks with 5paisa codes")
 
 
@@ -1177,7 +1197,7 @@ def write_hist(p: dict[str, pd.DataFrame], syms: list[str]) -> int:
         out = {"s": s, "t0": str(df.index[0].date()), "d": [(x - df.index[0]).days for x in df.index],
                "o": [round(float(v), 2) for v in o], "h": r("high"), "l": r("low"), "c": r("close"),
                "v": [0 if pd.isna(v) else int(v) for v in df["volume"]], "m50": r("m50"), "m200": r("m200")}
-        (HIST_DIR / f"{hist_name(s)}.json").write_text(json.dumps(out, separators=(",", ":")))
+        (HIST_DIR / f"{hist_name(s)}.json").write_text(dumps(out, separators=(",", ":")))
         n += 1
     return n
 
@@ -1321,7 +1341,7 @@ def update_signals(p, comp, pat, el, as_of: str) -> dict:
     keep = dates[-SIG_KEEP] if len(dates) > SIG_KEEP else ""
     log = sorted((e for e in log if e["d"] >= keep), key=lambda e: (e["d"], e["k"], e["s"]))
     res = {"asOf": as_of, "stop": SIG_STOP, "gap": SIG_GAP_DEFAULT, "ev": sig_outcomes(log, p)}
-    SIG_FILE.write_text(json.dumps(res, separators=(",", ":")))
+    SIG_FILE.write_text(dumps(res, separators=(",", ":")))
     return res
 
 
@@ -1445,9 +1465,9 @@ def main() -> None:
         print(f"NOT updating: this run's data ends {meta['asOf']}, older than the published "
               f"{published} (incomplete prices from Yahoo). Keeping the published data.")
         return
-    (OUT / "breadth.json").write_text(json.dumps(
+    (OUT / "breadth.json").write_text(dumps(
         {"meta": meta, "indices": idx, "days": to_records(bo)}, separators=(",", ":")))
-    (OUT / "stocks.json").write_text(json.dumps(
+    (OUT / "stocks.json").write_text(dumps(
         {"meta": meta, "stocks": to_records(stocks), "industries": to_records(inds)},
         separators=(",", ":")))
     try:
@@ -1462,7 +1482,7 @@ def main() -> None:
     try:
         mp = momentum_portfolio(p, meta["asOf"], nifty)
         if mp:
-            (OUT / "momentum.json").write_text(json.dumps(mp, separators=(",", ":")))
+            (OUT / "momentum.json").write_text(dumps(mp, separators=(",", ":")))
             print(f"  momentum portfolio: rebalance {mp['rebal']}, " + ", ".join(
                 f"{u['name']} {u['members']}/{u['listed']} in/out {len(u['rules']['r6']['in'])}/{len(u['rules']['r6']['out'])}"
                 for u in mp["u"].values()))
