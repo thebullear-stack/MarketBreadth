@@ -895,7 +895,7 @@ async function drawCard(r,lv){
   const box=$('cdCh');
   try{
     const [L,h]=await Promise.all([loadLWC(),fetch('hist/'+histName(r.symbol)+'.json',{cache:'no-cache'}).then(x=>{if(!x.ok)throw new Error('no chart data');return x.json()})]);
-    if(!$('card').open||!$('cdCh'))return;
+    if(!$('card').open||$('cdCh')!==box)return;                  // another stock was opened while this one loaded
     box.innerHTML='';if(cdChart){cdChart.remove();cdChart=null}
     const dark=matchMedia('(prefers-color-scheme: dark)').matches,ink=dark?'#ececed':'#0b0b0c',grid=dark?'#2a2c30':'#e3e4e7';
     const t0=Date.parse(h.t0+'T00:00:00Z')/1000,T=h.d.map(x=>t0+x*86400);

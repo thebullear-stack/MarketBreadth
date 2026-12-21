@@ -26,6 +26,7 @@ import requests
 SITE = "https://thebullear-stack.github.io/MarketBreadth/"
 INDICES = [["N", 999920000, "Nifty 50"], ["N", 999920005, "Bank Nifty"], ["N", 999920019, "India VIX"]]
 BATCH = 50
+TRIES, RETRY_WAIT = 2, 35      # one retry; 35 s so the 5paisa login gets a fresh TOTP code (they last 30 s)
 NAMES = ["FP_APP_NAME", "FP_APP_SOURCE", "FP_USER_ID", "FP_PASSWORD", "FP_USER_KEY",
          "FP_ENCRYPTION_KEY", "FP_CLIENT_CODE", "FP_PIN", "FP_TOTP_SECRET"]
 S = {k: (os.environ.get(k) or "").strip() for k in NAMES}
@@ -141,70 +142,89 @@ def tick_date(s) -> str | None:
     return ist(int(m.group(1)) / 1000).strftime("%Y-%m-%d") if m else None
 
 
+def fetch_once(ns: str) -> dict:
+    """Log in, read every quote and write KV "live". Returns the counts for the log."""
+    now = ist()
+    codes = requests.get(SITE + "data/live_codes.json", timeout=30).json()
+    client = login()
+    q = [None] * len(codes["codes"])
+    got, last = 0, None
+    for i in range(0, len(codes["codes"]), BATCH):
+        sl = codes["codes"][i:i + BATCH]
+        try:
+            data = feed(client, [{"Exch": x, "ExchType": "C", "ScripCode": c} for x, c in sl])
+        except Exception:
+            data = []
+        by = {f"{d.get('Exch')}{d.get('Token')}": d for d in data}
+        for k, (x, c) in enumerate(sl):
+            d = by.get(f"{x}{c}")
+            if d and (d.get("LastRate") or 0) > 0:
+                q[i + k] = [d["LastRate"], d.get("High"), d.get("Low"), d.get("PClose"), d.get("TotalQty")]
+                got += 1
+                last = tick_date(d.get("TickDt")) or last
+        time.sleep(0.3)
+    idx = []
+    try:
+        d = feed(client, [{"Exch": x, "ExchType": "C", "ScripCode": c} for x, c, _ in INDICES])
+        for x, c, n in INDICES:
+            r = next((z for z in d if str(z.get("Token")) == str(c)), None)
+            if r and (r.get("LastRate") or 0) > 0:
+                k = 100 if n == "India VIX" and r["LastRate"] < 5 else 1   # 5paisa sends VIX / 100
+                idx.append([n, round(r["LastRate"] * k, 2), round((r.get("PClose") or 0) * k, 2)])
+    except Exception:
+        pass
+    if not got:
+        raise RuntimeError("5paisa returned no prices")
+    live = {"t": int(time.time() * 1000), "d": now.strftime("%Y-%m-%d"), "hm": now.strftime("%H:%M"),
+            "tick": last, "refs": codes.get("asOf"), "n": got, "q": q, "idx": idx, "day": []}
+    # Breadth through the day: keep today's earlier points, add this one in market hours.
+    try:
+        prev = kv_get(ns, "live") or {}
+        if prev.get("d") == live["d"]:
+            live["day"] = [p for p in prev.get("day") or [] if p.get("hm") != live["hm"]]
+        mins = now.hour * 60 + now.minute
+        if now.weekday() < 5 and 9 * 60 + 14 <= mins <= 15 * 60 + 36:
+            refs = requests.get(SITE + "data/refs.json", timeout=30).json()
+            if refs.get("asOf") == codes.get("asOf"):
+                pt = snapshot(q, refs, idx, live["hm"])
+                if pt:
+                    live["day"].append(pt)
+        live["day"].sort(key=lambda p: p["hm"])
+    except Exception as e:
+        print("intraday history skipped:", clean(e))
+    kv_put(ns, "live", json.dumps(live, separators=(",", ":")))
+    return {"priced": got, "of": len(q), "tick": last, "idx": len(idx)}
+
+
 def main() -> int:
-    started, now = time.time(), ist()
-    log = {"at": now.strftime("%Y-%m-%d %H:%M"), "why": WHY, "via": "github"}
+    started = time.time()
+    log = {"at": ist().strftime("%Y-%m-%d %H:%M"), "why": WHY, "via": "github"}
+    missing = [k for k, v in S.items() if not v]
     if not (CF_ACCOUNT and CF_TOKEN):
         print("::error::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets missing")
         return 1
-    ns = kv_namespace()
-    try:
-        missing = [k for k, v in S.items() if not v]
-        if missing:
-            raise RuntimeError("missing GitHub secrets: " + ", ".join(missing))
-        codes = requests.get(SITE + "data/live_codes.json", timeout=30).json()
-        client = login()
-        q = [None] * len(codes["codes"])
-        got, last = 0, None
-        for i in range(0, len(codes["codes"]), BATCH):
-            sl = codes["codes"][i:i + BATCH]
-            try:
-                data = feed(client, [{"Exch": x, "ExchType": "C", "ScripCode": c} for x, c in sl])
-            except Exception:
-                data = []
-            by = {f"{d.get('Exch')}{d.get('Token')}": d for d in data}
-            for k, (x, c) in enumerate(sl):
-                d = by.get(f"{x}{c}")
-                if d and (d.get("LastRate") or 0) > 0:
-                    q[i + k] = [d["LastRate"], d.get("High"), d.get("Low"), d.get("PClose"), d.get("TotalQty")]
-                    got += 1
-                    last = tick_date(d.get("TickDt")) or last
-            time.sleep(0.3)
-        idx = []
+    ns = ""
+    for attempt in range(1, TRIES + 1):
         try:
-            d = feed(client, [{"Exch": x, "ExchType": "C", "ScripCode": c} for x, c, _ in INDICES])
-            for x, c, n in INDICES:
-                r = next((z for z in d if str(z.get("Token")) == str(c)), None)
-                if r and (r.get("LastRate") or 0) > 0:
-                    k = 100 if n == "India VIX" and r["LastRate"] < 5 else 1   # 5paisa sends VIX / 100
-                    idx.append([n, round(r["LastRate"] * k, 2), round((r.get("PClose") or 0) * k, 2)])
-        except Exception:
-            pass
-        if not got:
-            raise RuntimeError("5paisa returned no prices")
-        live = {"t": int(time.time() * 1000), "d": now.strftime("%Y-%m-%d"), "hm": now.strftime("%H:%M"),
-                "tick": last, "refs": codes.get("asOf"), "n": got, "q": q, "idx": idx, "day": []}
-        # Breadth through the day: keep today's earlier points, add this one in market hours.
-        try:
-            prev = kv_get(ns, "live") or {}
-            if prev.get("d") == live["d"]:
-                live["day"] = [p for p in prev.get("day") or [] if p.get("hm") != live["hm"]]
-            mins = now.hour * 60 + now.minute
-            if now.weekday() < 5 and 9 * 60 + 14 <= mins <= 15 * 60 + 36:
-                refs = requests.get(SITE + "data/refs.json", timeout=30).json()
-                if refs.get("asOf") == codes.get("asOf"):
-                    pt = snapshot(q, refs, idx, live["hm"])
-                    if pt:
-                        live["day"].append(pt)
-            live["day"].sort(key=lambda p: p["hm"])
+            ns = ns or kv_namespace()
+            if missing:
+                raise RuntimeError("missing GitHub secrets: " + ", ".join(missing))
+            log.update(ok=True, **fetch_once(ns))
+            log.pop("error", None)
+            break
         except Exception as e:
-            print("intraday history skipped:", clean(e))
-        kv_put(ns, "live", json.dumps(live, separators=(",", ":")))
-        log.update(ok=True, priced=got, of=len(q), tick=last, idx=len(idx))
-    except Exception as e:
-        log.update(ok=False, error=clean(e))
+            err = f"{type(e).__name__}: {clean(e)}"
+            log.update(ok=False, error=err)
+            last_try = attempt == TRIES or missing
+            # Shown as a run annotation, readable without a GitHub login (clean() removes secrets).
+            print(f"::{'error' if last_try else 'warning'}::Attempt {attempt} failed: {err}")
+            if last_try:
+                break
+            log["retried"] = err
+            time.sleep(RETRY_WAIT)
     log["ms"] = int((time.time() - started) * 1000)
-    kv_put(ns, "live_log", json.dumps(log))
+    if ns:
+        kv_put(ns, "live_log", json.dumps(log))
     print(json.dumps(log))
     return 0 if log.get("ok") else 1
 

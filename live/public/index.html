@@ -95,6 +95,24 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 .note{background:var(--panel);border:1px solid var(--rule);border-left:3px solid var(--acc);padding:10px 14px;border-radius:6px;margin:0 0 16px;font-size:14px}
 @media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.row{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 3.8em}table{font-size:13px}th,td{padding:6px 5px}.lad{grid-template-columns:minmax(0,1fr) 5.5em minmax(0,1fr)}}
+.chB{font:inherit;font-size:14px;line-height:1;border:0;background:none;padding:2px 4px;margin-left:3px;cursor:pointer;color:var(--mute)}.chB:hover,.chB:focus-visible{color:var(--acc)}
+#card{width:min(980px,96vw);max-height:92vh;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink)}
+#card::backdrop{background:rgba(0,0,0,.55)}
+#cdB{padding:18px 20px}
+.cdTop{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.cdTop h2{margin:0;font-size:24px}.cdTop .px{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.cdBtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cdBtns button,.cdBtns a{font:inherit;font-size:14px;min-height:36px;padding:4px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}.cdBtns button:disabled{opacity:.4;cursor:default}
+.cdBtns .star{font-size:18px}
+.cdNav{display:inline-flex;gap:6px;align-items:center}.cdNav .small{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+#cdCh{height:360px;margin:12px 0 6px;border:1px solid var(--rule);border-radius:8px;position:relative}
+#cdCh .msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;padding:12px;text-align:center}
+.cdLeg{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute);margin:0 0 10px}.cdLeg label{cursor:pointer;display:inline-flex;align-items:center;gap:4px}.cdLeg label input{margin:0}.cdLeg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.cdG{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.cdG>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
+.cdG h3{font-size:13px;margin:0 0 6px;color:var(--mute);font-weight:600}
+.cdG dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:14px}.cdG dt{color:var(--mute)}.cdG dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:800px){.cdG{grid-template-columns:1fr}#cdB{padding:14px 12px}#cdCh{height:300px}}
 </style>
 </head>
 <body>
@@ -114,7 +132,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 <section class="band"><div class="wrap">
   <div class="note" id="note" hidden></div>
   <div class="panel" id="wP" style="margin-bottom:20px"><h2 id="wH">My stocks</h2>
-    <p class="sub" id="wS">Your own watchlist, kept in this browser. Tap ☆ next to any stock on this page, or add one by symbol.</p>
+    <p class="sub" id="wS">Your own watchlist, kept in this browser. Tap ☆ next to any stock on this page, or add one by symbol. Tap ▤ for its chart.</p>
     <form class="wadd" id="wForm" autocomplete="off"><input id="wIn" list="wList" placeholder="Symbol, e.g. RELIANCE" aria-label="Add a stock by symbol"><datalist id="wList"></datalist><button type="submit">Add</button><span class="small" id="wMsg"></span></form>
     <div class="scroll"><table id="wT"></table></div></div>
   <div class="panel" id="dayP" hidden style="margin-bottom:20px"><h2 id="dayH">Breadth through the day</h2>
@@ -148,6 +166,8 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
   <p id="foot"></p>
 </div></footer>
 
+<dialog id="card" aria-labelledby="cdH"><div id="cdB"></div></dialog>
+
 <script>
 {
 const SITE='https://thebullear-stack.github.io/MarketBreadth/';
@@ -158,7 +178,7 @@ const nf=(v,d=0)=>v==null||isNaN(v)?'–':Number(v).toLocaleString('en-IN',{mini
 const sg=(v,d=1)=>{if(v==null||isNaN(v))return '–';const r=+Number(v).toFixed(d);return (r>0?'+':'')+nf(r===0?0:r,d)};
 const pc=v=>v==null?'–':`<span class="${v>=0?'up':'dn'}">${sg(v*100)}%</span>`;
 const tv=r=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent((r.x==='B'?'BSE:':'NSE:')+String(r.s).replace(/-BSE$/,''));
-const sym=r=>`<button type="button" class="star" data-w="${esc(r.s)}" aria-pressed="${WL.has(r.s)}" aria-label="${WL.has(r.s)?'Remove from':'Add to'} my stocks" title="${WL.has(r.s)?'Remove from':'Add to'} my stocks">${WL.has(r.s)?'★':'☆'}</button><a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>`;
+const sym=r=>`<button type="button" class="star" data-w="${esc(r.s)}" aria-pressed="${WL.has(r.s)}" aria-label="${WL.has(r.s)?'Remove from':'Add to'} my stocks" title="${WL.has(r.s)?'Remove from':'Add to'} my stocks">${WL.has(r.s)?'★':'☆'}</button><a href="${tv(r)}" target="_blank" rel="noopener" title="${esc(r.n)}">${esc(r.s)}</a>${r.missing?'':`<button type="button" class="chB" data-ch="${esc(r.s)}" title="Chart" aria-label="Chart of ${esc(r.s)}">▤</button>`}`;
 // My stocks: a watchlist kept in this browser (localStorage), so each viewer has their own.
 const WL=new Set(JSON.parse(localStorage.getItem('bl_watch')||'[]'));
 const saveWL=()=>localStorage.setItem('bl_watch',JSON.stringify([...WL]));
@@ -181,7 +201,7 @@ $('wForm').addEventListener('submit',e=>{e.preventDefault();const v=$('wIn').val
 const LS=JSON.parse(localStorage.getItem('bl_sort')||'{}');
 function cellVal(td){
   if(!td||td.classList.contains('wmiss'))return null;
-  const t=td.textContent.replace(/^[☆★]/,'').replace(/\s+/g,' ').trim();
+  const t=td.textContent.replace(/^[☆★]/,'').replace('▤','').replace(/\s+/g,' ').trim();
   if(t===''||t==='–')return t===''?0:null;if(t==='●')return 1;
   const m=t.replace(/[,+%×₹\s]/g,'').replace(/−/g,'-');
   return /^-?\d[\d.]*(\/\d+)?$/.test(m)?parseFloat(m):t.toLowerCase();
@@ -275,7 +295,7 @@ function compute(){
   R.forEach((r,i)=>{
     const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty]=z;
     const base=(pcq&&r.pc&&Math.abs(pcq/r.pc-1)>.005)?pcq:(r.pc||pcq);const chg=ltp/base-1;
-    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace,h3:r.h62!=null&&hi>=r.h62,off:r.h251?ltp/Math.max(r.h251,hi||0)-1:null,pivs:[...(r.pats||[]),...(r.sp?[['setup',r.sp]]:[])]};add('i:'+r.i,s);
+    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace,adj:base!==r.pc,h3:r.h62!=null&&hi>=r.h62,off:r.h251?ltp/Math.max(r.h251,hi||0)-1:null,pivs:[...(r.pats||[]),...(r.sp?[['setup',r.sp]]:[])]};add('i:'+r.i,s);
     if(r.b){const b=out.b;b.n++;b.ew+=chg;if(chg>0)b.adv++;else if(chg<0)b.dec++;
       if(r.s49){b.w50++;if(ltp>r.s49/49)b.a50++}if(r.s199){b.w200++;if(ltp>r.s199/199)b.a200++}
       if(chg>=.04){b.up4++;add('up4',s)}if(chg<=-.04){b.dn4++;add('dn4',s)}
@@ -292,7 +312,7 @@ function compute(){
 
 async function render(){
   const cl=settled();
-  if(cl&&!STK)STK=await getJSON(SITE+'data/stocks.json?v='+Date.now());
+  if(cl)await stocks();
   const o=cl?closedData():compute(),b=o.b,last=EOD.days.at(cl?-2:-1),asOf=EOD.meta.asOf;
   const p50=b.w50?100*b.a50/b.w50:0,p200=b.w200?100*b.a200/b.w200:0,net=b.h[20]-b.lo[20],thr=b.up25-b.dn25,rd=read(p50,net,thr);
   const today=new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),nowI=new Date(Date.now()+5.5*36e5),dow=nowI.getUTCDay(),live=LIVE.d===today&&LIVE.tick===today&&dow>=1&&dow<=5&&LIVE.hm>='09:14'&&LIVE.hm<='15:36';
@@ -321,7 +341,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  O=o;pick(PICK,true);drawDay(cl,last);partAlert(cl);drawWatch();['boT','nhT','mvT'].forEach(sortT);
+  O=o;pick(PICK,true);drawDay(cl,last);partAlert(cl);drawWatch();['boT','nhT','mvT'].forEach(sortT);if($('card').open&&CUR)openCard(CUR.s,CUR.L,true);
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
@@ -400,6 +420,98 @@ function dayAt(e){
 }
 $('dayG').addEventListener('pointermove',dayAt);$('dayG').addEventListener('pointerdown',dayAt);
 $('dayG').addEventListener('pointerleave',()=>DAY&&dayRead(DAY.P.length-1));
+// ---- Stock card: the dashboard's chart (candles, 50/200-day, switchable EMAs, drawn patterns, Prev / Next)
+// plus today's forming candle from the live prices. Bars: hist/<symbol>.json, published by the daily build.
+async function stocks(){return STK||(STK=await getJSON(SITE+'data/stocks.json?v='+Date.now()))}
+const histName=s=>String(s).replace(/[^A-Za-z0-9_-]/g,c=>'_'+c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0'));
+const PATC=['#7b4bd6','#d63384'],EMAS=[['10','#e0a000'],['20','#00a3c4']];
+let LWC=null,cdChart=null,cdEmaS={},CUR=null;      // CUR: {s: symbol shown, L: the table's symbols in the order seen}
+const cdEma=()=>{try{return JSON.parse(localStorage.getItem('bl_ema'))||{}}catch{return {}}};
+function loadLWC(){return LWC||(LWC=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';sc.onload=()=>ok(window.LightweightCharts);sc.onerror=no;document.head.append(sc)}))}
+function ema(c,n){const k=2/(n+1),o=[];let e=null;c.forEach((v,i)=>{if(v==null){o.push(null);return}e=e==null?v:e+k*(v-e);o.push(e)});return o}
+function drawPats(r,cs,T){
+  const DS=T.map(t=>new Date(t*1000).toISOString().slice(0,10));
+  const ix=d=>{let lo=0,hi=DS.length-1;while(lo<hi){const m=(lo+hi)>>1;if(DS[m]<d)lo=m+1;else hi=m}return lo};
+  const line=(pts,c,o={})=>{const seen=new Set(),D=[];pts.sort((a,b)=>a[0]-b[0]).forEach(([i,v])=>{if(!seen.has(i)&&v!=null){seen.add(i);D.push({time:T[i],value:v})}});
+    if(D.length<2)return;const ls=cdChart.addLineSeries({color:c,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,...o});ls.setData(D)};
+  const mk=[];let first=T.length;
+  (r.pats||[]).slice(0,2).forEach((x,j)=>{const g=x.g;if(!g)return;const c=PATC[j];let st=T.length;
+    if(g.u){const [[a,top],[b,low],[e,rh]]=g.u.map(([d,v])=>[ix(d),v]),P=[];
+      for(let i=a;i<=e;i++){const f=i<=b?(b-i)/Math.max(1,b-a):(i-b)/Math.max(1,e-b);P.push([i,low+((i<=b?top:rh)-low)*f*f])}
+      line(P,c);st=Math.min(st,a)}
+    if(g.z){const P=[];g.z.forEach(([d,v])=>{const i=ix(d);if(!P.some(q=>q[0]===i))P.push([i,v])});line(P,c);st=Math.min(st,P[0][0])}
+    if(g.box){const a=ix(g.box[0]),e=ix(g.box[1]);line([[a,g.box[2]],[e,g.box[2]]],c);line([[a,g.box[3]],[e,g.box[3]]],c,{lineStyle:1});st=Math.min(st,a)}
+    if(g.pv){const a=ix(g.pv[0]);line([[a,g.pv[1]],[T.length-1,g.pv[1]]],c,{lineWidth:1,lineStyle:2,lastValueVisible:true,title:NAMES[x.k]+' pivot'})}
+    if(st<T.length){mk.push({time:T[st],position:'aboveBar',color:c,shape:'arrowDown',text:NAMES[x.k]});first=Math.min(first,st)}});
+  cs.setMarkers(mk.sort((a,b)=>a.time-b.time));
+  return first;
+}
+const inDay=()=>LIVE&&LIVE.q&&O&&!O.closed;
+function openCard(sy,L,keep){
+  const s=O&&O.by[sy];if(!s)return;
+  CUR={s:sy,L};const i=L?L.indexOf(sy):-1,nav=L&&i>=0&&L.length>1;
+  const range=keep&&cdChart?cdChart.timeScale().getVisibleLogicalRange():null;
+  $('cdB').innerHTML=`<div class="cdTop"><div><h2 id="cdH">${esc(s.s)}</h2><div class="small">${esc(s.n)} · ${esc(s.i)}</div></div>
+    <div><span class="px">₹${nf(s.ltp,2)}</span> ${pc(s.chg)}<div class="small">${inDay()?`at ${esc(LIVE.hm)} IST, ${esc(fdt(LIVE.d))}`:`close of ${esc(fdt(EOD.meta.asOf))}`}</div></div>
+    <div class="cdBtns"><button type="button" class="star" data-w="${esc(s.s)}" aria-pressed="${WL.has(s.s)}" aria-label="My stocks" title="My stocks">${WL.has(s.s)?'★':'☆'}</button><a href="${tv(s)}" target="_blank" rel="noopener">TradingView ↗</a>${nav?`<span class="cdNav"><button type="button" id="cdP" title="Previous stock in the list (←)"${i<=0?' disabled':''}>‹ Prev</button><span class="small">${i+1} / ${L.length}</span><button type="button" id="cdN" title="Next stock in the list (→)"${i>=L.length-1?' disabled':''}>Next ›</button></span>`:''}<button type="button" id="cdX" aria-label="Close">Close ✕</button></div></div>
+    <div id="cdCh"><div class="msg">Loading chart…</div></div><div class="cdLeg" id="cdLeg"></div><div class="cdG" id="cdG"></div>`;
+  $('cdX').onclick=()=>$('card').close();if(nav){$('cdP').onclick=()=>cdStep(-1);$('cdN').onclick=()=>cdStep(1)}
+  if(!$('card').open)$('card').showModal();
+  drawCard(s,range);
+}
+function cdStep(d){                               // skips stocks that dropped out of the list since it was opened
+  if(!CUR||!CUR.L)return;const L=CUR.L;for(let i=L.indexOf(CUR.s)+d;i>=0&&i<L.length;i+=d)if(O.by[L[i]]){openCard(L[i],L);return}
+}
+function cardInfo(s,r){
+  const row=(k,v)=>v==null||v===''?'':`<dt>${k}</dt><dd>${v}</dd>`,day=inDay();
+  const near=(s.pivs||[]).filter(x=>x[1]).sort((a,b)=>Math.abs(s.ltp/a[1]-1)-Math.abs(s.ltp/b[1]-1)).slice(0,3);
+  const sig=r?[['breakout','Breakout'],['pause','Tight pause'],['setup','Setup'],['flagBO','Flag breakout'],['flag','Daily flag'],['tidBO','Inside day breakout'],['tid','Tight inside day'],['pocket','Pocket pivot']].filter(([k])=>r[k]).map(([,n])=>n).join(', '):'';
+  $('cdG').innerHTML=`<div><h3>${day?'Today so far':'Last session'}</h3><dl>${row('Price','₹'+nf(s.ltp,2))}${row('Day',pc(s.chg))}${s.hi&&s.lo?row('Low / high',nf(s.lo,2)+' / '+nf(s.hi,2)):''}${row(day?'Volume pace':'Breakout volume',s.pace==null?'':nf(s.pace,1)+'×')}${row('Off 52W high',s.off==null?'':pc(s.off))}</dl></div>
+    <div><h3>Strength (last close)</h3><dl>${row('RS rating',s.rs==null?'':nf(s.rs))}${row('Scorecard',s.score==null?'':nf(s.score)+'/9')}${r?row('1 / 3 / 6 / 12 months',[r.r20,r.r60,r.r125,r.r250].map(v=>v==null?'–':sg(v,0)+'%').join(' · ')):''}${r?row('Above 50 / 200-day',(r.above50?'yes':'no')+' / '+(r.above200?'yes':'no')):''}${r?row('Turnover','₹'+nf(r.turnoverCr,1)+' cr/day'):''}</dl></div>
+    <div><h3>Setups (last close)</h3><dl>${near.map(([k,p])=>row(esc(NAMES[k]||k),`${nf(p,2)} <span class="small">(price ${sg((s.ltp/p-1)*100)}%)</span>`)).join('')}${row('Signals',esc(sig)||'none')}</dl></div>`;
+}
+async function drawCard(s,range){
+  const box=$('cdCh');cardInfo(s,null);
+  let r=null;try{r=(await stocks()).stocks.find(x=>x.symbol===s.s)||null}catch{}   // the chart still works without it
+  if($('cdCh')!==box)return;                      // another stock was opened meanwhile
+  cardInfo(s,r);
+  const P=((r&&r.pats)||[]).slice(0,2),lv=[],PL=(a,p,b,q)=>lv.push([a,p,'#2f6fdb'],[b,q,'#c4301c']);
+  if(r){if(r.breakout||r.setup)PL('Pivot',r.pivot,'Stop',r.stop);if(r.pause)PL('Pause pivot',r.pausePivot,'Pause stop',r.pauseStop);
+    if(r.flag)PL('Flag pivot',r.flagPivot,'Flag stop (max)',r.flagStop);if(r.flagBO)PL('Flag entry',r.flagEntry,'Flag stop',r.flagBOStop);
+    if(r.tid)PL('Inside day high',r.tidPivot,'Inside day stop (max)',r.tidStop);if(r.tidBO)PL('Inside day entry',r.tidEntry,'Inside day stop',r.tidBOStop);
+    P.forEach((x,j)=>{if(!x.g)lv.push([NAMES[x.k]+' pivot',x.p,PATC[j]])})}
+  else (s.pivs||[]).slice(0,2).forEach(([k,p],j)=>lv.push([(NAMES[k]||k)+' pivot',p,PATC[j]]));
+  try{
+    const [C,h]=await Promise.all([loadLWC(),getJSON(SITE+'hist/'+histName(s.s)+'.json',{cache:'no-cache'})]);
+    if(!$('card').open||$('cdCh')!==box)return;
+    const t0=Date.parse(h.t0+'T00:00:00Z')/1000,T=h.d.map(x=>t0+x*86400),n=T.length;
+    // Today's candle: 5paisa's quote has no opening price, so it shows the day's range and the last price.
+    const tk=LIVE.tick?Date.parse(LIVE.tick+'T00:00:00Z')/1000:0,today=inDay()&&tk>T[n-1]&&!s.adj&&s.ltp>0;
+    if(today){T.push(tk);h.o.push(s.ltp);h.c.push(s.ltp);h.h.push(Math.max(s.hi||s.ltp,s.ltp));h.l.push(Math.min(s.lo||s.ltp,s.ltp));h.v.push(s.qty||0);
+      h.m50.push(s.s49?(s.s49+s.ltp)/50:null);h.m200.push(s.s199?(s.s199+s.ltp)/200:null)}
+    const on=cdEma();
+    $('cdLeg').innerHTML=`<span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${EMAS.map(([m,c])=>`<label><input type="checkbox" data-ema="${m}"${on[m]?' checked':''}><i style="background:${c}"></i>${m}-day EMA</label>`).join('')}${P.map((x,j)=>x.g?`<span><i style="background:${PATC[j]}"></i>${esc(NAMES[x.k])} (dashed = pivot)</span>`:'').join('')}${lv.map(([m,,c])=>`<span><i style="height:0;border-top:1px dashed ${c}"></i>${esc(m)}</span>`).join('')}${today?`<span>Last candle = today to ${esc(LIVE.hm)}: range and last price, no open</span>`:inDay()&&s.adj?'<span>Today is not drawn: the previous close was adjusted (split, bonus or dividend)</span>':''}`;
+    $('cdLeg').querySelectorAll('[data-ema]').forEach(b=>b.onchange=()=>{const e=cdEma();e[b.dataset.ema]=b.checked;localStorage.setItem('bl_ema',JSON.stringify(e));cdEmaS[b.dataset.ema]?.applyOptions({visible:b.checked})});
+    box.innerHTML='';if(cdChart){cdChart.remove();cdChart=null}
+    const dark=matchMedia('(prefers-color-scheme: dark)').matches,ink=dark?'#ececed':'#0b0b0c',grid=dark?'#2a2c30':'#e3e4e7',U='#17804a',D='#c4301c';
+    cdChart=C.createChart(box,{autoSize:true,layout:{background:{color:'transparent'},textColor:ink,fontFamily:'Geist, system-ui, sans-serif'},grid:{vertLines:{color:grid},horzLines:{color:grid}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false},crosshair:{mode:0}});
+    const cs=cdChart.addCandlestickSeries({upColor:U,downColor:D,borderVisible:false,wickUpColor:U,wickDownColor:D});
+    cs.setData(T.map((t,i)=>{const o={time:t,open:h.o[i],high:h.h[i]??h.c[i],low:h.l[i]??h.c[i],close:h.c[i]};if(today&&i===n)o.color=o.wickColor=s.chg>=0?U:D;return o}));
+    const vs=cdChart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'v',color:dark?'#3a3c41':'#c7c9ce'});
+    cdChart.priceScale('v').applyOptions({scaleMargins:{top:.82,bottom:0}});vs.setData(T.map((t,i)=>({time:t,value:h.v[i]})));
+    const ln=(A,c,o)=>{const z=cdChart.addLineSeries({color:c,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,...o});z.setData(T.map((t,i)=>A[i]==null?null:{time:t,value:+A[i].toFixed(2)}).filter(Boolean));return z};
+    ln(h.m50,'#2f6fdb');ln(h.m200,'#ff4f00');cdEmaS={};EMAS.forEach(([m,c])=>cdEmaS[m]=ln(ema(h.c,+m),c,{lineWidth:1,visible:!!on[m]}));
+    lv.forEach(([m,v,c])=>{if(v!=null)cs.createPriceLine({price:v,color:c,lineWidth:1,lineStyle:2,axisLabelVisible:true,title:m})});
+    let first=T.length;try{first=drawPats({pats:P},cs,T)}catch(e){console.warn('patterns',e)}
+    cdChart.timeScale().setVisibleLogicalRange(range||{from:Math.max(0,Math.min(T.length-260,first-15)),to:T.length+3});
+  }catch(e){if($('cdCh')===box)box.innerHTML=`<div class="msg">Chart not available (${esc(e.message||'could not load')}). Use TradingView ↗</div>`}
+}
+$('card').addEventListener('close',()=>{CUR=null;if(cdChart){cdChart.remove();cdChart=null}});
+$('card').addEventListener('click',e=>{if(e.target===$('card'))$('card').close()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(!b)return;
+  openCard(b.dataset.ch,[...new Set([...b.closest('tbody').querySelectorAll('[data-ch]')].map(x=>x.dataset.ch))])});
+document.addEventListener('keydown',e=>{if(!$('card').open||e.target.closest?.('input'))return;
+  if(e.key==='ArrowRight'){e.preventDefault();cdStep(1)}else if(e.key==='ArrowLeft'){e.preventDefault();cdStep(-1)}});
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';
   try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&s.log.pending)$('head').textContent='Fetching prices (started '+s.log.at.slice(11)+' IST, takes about a minute)…';else if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}
