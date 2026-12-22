@@ -136,6 +136,7 @@ button.row[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transp
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 th{font-weight:500;color:var(--mute);font-size:13px}
+.mpChgN{grid-column:1/-1;margin:0}
 .mpFlt{border-left:4px solid var(--rule);padding:8px 12px;margin:0 0 14px;background:color-mix(in srgb,var(--ink) 4%,transparent);border-radius:0 8px 8px 0;font-size:15px}.mpFlt.ok{border-left-color:var(--up)}.mpFlt.no{border-left-color:var(--dn)}
 #mpSip input.mpQ{width:90px;min-height:36px;padding:4px 8px;text-align:right}#mpSip .acts{margin-top:10px}
 .mpChg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}.mpChg>div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px}.mpChg h3{font-size:13px;margin:0 0 6px;font-weight:600}
@@ -724,7 +725,10 @@ function mpDraw(){
   mpFilter(U,reb);
   $('mpSum').innerHTML=`Set at the close of <b>${esc(reb)}</b>. Since then the ${N} stocks are <b>${sg(R.since,1)}%</b> on average, the average ${esc(UN)} stock <b>${sg(R.benchSince,1)}%</b>. Next rebalance: close of the last session of <b>${esc(mon(MP.asOf))}</b>.${cap?` Capital ₹${nf(cap,0)} → about ₹${nf(cap/N,0)} a stock.`:''}`;
   const chips=(L,cls,v)=>L.length?L.map(k=>`<button type="button" class="chip ${cls}" data-mpk="${esc(k)}" data-mpv="${v}" aria-pressed="${k===mpSel}" title="Show ${esc(k)} in the table">${esc(k)}</button>`).join(''):'<span class="small">None</span>';
-  $('mpChg').innerHTML=`<div><h3>If rebalanced today: buy (${R.in.length})</h3>${chips(R.in,'up','today')}</div><div><h3>If rebalanced today: sell (${R.out.length})</h3>${chips(R.out,'dn','hold')}</div>`;
+  // Preview of the next rebalance: the month's last weekday (an exchange holiday moves it a session earlier).
+  const lw=(()=>{const a=MP.asOf.split('-').map(Number),d=new Date(Date.UTC(a[0],a[1],0));while(d.getUTCDay()%6===0)d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10)})();
+  const nx=esc(fd(lw,{weekday:'short',day:'numeric',month:'short'}));
+  $('mpChg').innerHTML=`<p class="small mpChgN">Next rebalance: close of <b>${nx}</b>, the last session of the month. If the month ended today, the portfolio would make these changes. <b>Preview only:</b> ranks move every day, so only the list at that close counts. Don't trade before it.</p><div><h3>Would buy on ${nx} (${R.in.length})</h3>${chips(R.in,'up','today')}</div><div><h3>Would sell on ${nx} (${R.out.length})</h3>${chips(R.out,'dn','hold')}</div>`;
   $('mpN').textContent=`${rows.length} stocks · ${U.members} of ${U.listed} ${UN} members priced`;
   let cp=1,cb=1;const T=R.track.map(t=>{cp*=1+(t.p??0)/100;cb*=1+(t.b??0)/100;return t});
   $('hMpTr').textContent=`Track record: ${sg((cp-1)*100,1)}% vs ${sg((cb-1)*100,1)}% for the average ${UN} stock since ${fd(T[0].from,{month:'short',year:'numeric'})}`;
