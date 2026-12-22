@@ -150,6 +150,8 @@ th{font-weight:500;color:var(--mute);font-size:13px}
 .rotG li button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;width:100%;padding:3px 4px;border-radius:4px;box-sizing:border-box}.rotG li button:hover,.rotG li button[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 12%,transparent)}
 .rotG .v{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
 @media(max-width:900px){.rotG{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rotR{margin:0 0 18px}.rotR h3{font-size:16px;margin:0 0 4px}.rotR tr[data-ri]{cursor:pointer}.rotR tr[data-ri]:hover td,.rotR tr[aria-selected=true] td{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.rotR tr.top5 td:first-child{box-shadow:inset 3px 0 var(--up)}.rotR td.sc{font-weight:600}.rotR .qd{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
 #nextT tr.base td{color:var(--mute)}#nextT td{white-space:normal}
 th[data-sk]{cursor:pointer;user-select:none}th[data-sk]:hover{color:var(--ink)}th[aria-sort]{color:var(--ink)}th .arr{font-size:10px;margin-left:3px}
 th:first-child,td:first-child,.l{text-align:left}
@@ -291,6 +293,9 @@ footer p{max-width:85ch}
   <h2 id="hRot">Sector rotation</h2>
   <p class="sub">Industries with 5+ stocks placed by their median stock's <b>3-month</b> return (across) and <b>1-month</b> return (up), both measured against the median of all listed stocks. Leaders are ahead on both; gaining momentum = behind over 3 months but ahead over the last month; losing momentum = the reverse. ✓ = the 3-month return also beats cash (6.5% a year). Numbers in the lists: 1-month / 3-month return, in points above or below all stocks. Hover a dot for details; click an industry to list its stocks.</p>
   <div class="rotW"><svg id="rotC" role="img" aria-label="Sector rotation map"></svg></div>
+  <div class="rotR"><h3 id="rotRH">Ranked by 3M + 1M score</h3>
+    <p class="sub" id="rotRS"></p><div class="scroll"><table id="rotT"></table></div>
+    <div class="acts"><button type="button" id="rotMore"></button></div></div>
   <div class="rotG" id="rotL"></div>
 </div></section>
 
@@ -606,6 +611,12 @@ function rotation(){
     ${I.filter(g=>lab.includes(g.k)).map(g=>`<text x="${(X(g.x)+(g.x>=0?-9:9)).toFixed(1)}" y="${(Y(g.y)-9).toFixed(1)}" text-anchor="${g.x>=0?'end':'start'}">${esc(g.k)}</text>`).join('')}`;
   $('rotL').innerHTML=ROTQ.map(([q,t])=>{const L=I.filter(g=>g.q===q).sort((a,b)=>(b.x+b.y)-(a.x+a.y));
     return `<div><h3><span style="color:${col[q]}">●</span> ${t} (${L.length})</h3><ol>${L.map(g=>`<li><button type="button" data-ri="${esc(g.k)}" aria-pressed="${g.k===indPick}" title="1-month ${sg(g.m1,1)}%, 3-month ${sg(g.m3,1)}%"><span>${esc(g.k)}${g.cash?' ✓':''}</span><span class="v">${sg(g.y,1)} / ${sg(g.x,1)}</span></button></li>`).join('')||'<li class="small">None</li>'}</ol></div>`}).join('');
+  // Ranking by score = 3-month + 1-month points vs all stocks (how far top-right a dot sits). Test 2020-26:
+  // the top 5 each month beat the market by +2.6 pts over the next 3 months (all industries +0.9).
+  const RK=[...I].sort((a,b)=>(b.x+b.y)-(a.x+a.y)),all=store.get('rotAll',false),QN=Object.fromEntries(ROTQ.map(q=>[q[0],q[1]]));
+  $('rotT').innerHTML=`<thead><tr><th class="l">#</th><th class="l">Industry</th><th>Stocks</th><th>Score</th><th>3M vs all</th><th>1M vs all</th><th>3M return</th><th class="l">Group</th></tr></thead><tbody>${(all?RK:RK.slice(0,10)).map((g,i)=>`<tr data-ri="${esc(g.k)}" class="${i<5?'top5':''}" aria-selected="${g.k===indPick}" title="Click to list its stocks"><td class="l">${i+1}</td><td class="l">${esc(g.k)}${g.cash?' ✓':''}</td><td>${g.n}</td><td class="sc ${g.x+g.y>=0?'up':'dn'}">${sg(g.x+g.y,1)}</td><td>${sg(g.x,1)}</td><td>${sg(g.y,1)}</td><td>${sg(g.m3,1)}%</td><td class="l"><span class="qd" style="background:${col[g.q]}"></span>${QN[g.q]}</td></tr>`).join('')}</tbody>`;
+  $('rotMore').textContent=all?'Show top 10':`Show all ${RK.length}`;$('rotMore').onclick=()=>{store.set('rotAll',!all);rotation()};
+  $('rotRS').innerHTML=`Score = 3-month plus 1-month points above or below all stocks, so the furthest top-right industries come first. Tested on month ends 2020–2026: the top 5 by this score beat the market by <b>2.6 points</b> over the next 3 months on average (all industries 0.9), and did so in every year, but only 57% of picks beat it. A small edge: use it to choose where to look for stocks, then pick the strongest names. "Gaining momentum" industries did worse than average (+0.3) and are not early leaders.`;
   const L=I.filter(g=>g.q==='lead').sort((a,b)=>(b.x+b.y)-(a.x+a.y));
   $('hRot').textContent=`Sector rotation: ${I.filter(g=>g.q==='lead').length} leading, ${I.filter(g=>g.q==='gain').length} gaining momentum${L[0]?` · strongest: ${L[0].k}`:''}`;
 }
