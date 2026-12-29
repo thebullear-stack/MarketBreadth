@@ -95,6 +95,20 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 .note{background:var(--panel);border:1px solid var(--rule);border-left:3px solid var(--acc);padding:10px 14px;border-radius:6px;margin:0 0 16px;font-size:14px}
 @media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.row{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 3.8em}table{font-size:13px}th,td{padding:6px 5px}.lad{grid-template-columns:minmax(0,1fr) 5.5em minmax(0,1fr)}}
+/* Nifty option chain */
+.ocF{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin:0 0 14px}
+.ocF div{background:var(--panel);padding:10px 12px}.ocF b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}.ocF span{font-size:12px;color:var(--mute)}
+.ocBar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px}.ocBar .seg{margin:0}
+.ocBar button.b2{font:inherit;font-size:13px;padding:5px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+#ocT td,#ocT th{padding:5px 7px}#ocT th.k,#ocT td.k{text-align:center;font-weight:600;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+#ocT tr.atm td{border-top:2px solid var(--acc);border-bottom:2px solid var(--acc)}
+#ocT td.itm{background:color-mix(in srgb,#e0b400 10%,transparent)}
+#ocT td.oi{position:relative}#ocT td.oi i{position:absolute;top:3px;bottom:3px;opacity:.22;border-radius:2px}#ocT td.oi.c i{right:0;background:var(--dn)}#ocT td.oi.p i{left:0;background:var(--up)}
+#ocT td.oi span{position:relative}
+#ocT tr.wall td.k{color:var(--acc)}
+.ocNote{font-size:13px;color:var(--mute);margin:10px 0 0}
+#ocDay svg{width:100%;height:auto;display:block}#ocDay text{font-size:10px;fill:var(--mute)}
+@media(max-width:600px){#ocT .ox{display:none}.ocF{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chB{font:inherit;font-size:14px;line-height:1;border:0;background:none;padding:2px 4px;margin-left:3px;cursor:pointer;color:var(--mute)}.chB:hover,.chB:focus-visible{color:var(--acc)}
 #card{width:min(980px,96vw);max-height:92vh;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink)}
 #card::backdrop{background:rgba(0,0,0,.55)}
@@ -136,7 +150,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
     <form class="wadd" id="wForm" autocomplete="off"><input id="wIn" list="wList" placeholder="Symbol, e.g. RELIANCE" aria-label="Add a stock by symbol"><datalist id="wList"></datalist><button type="submit">Add</button><span class="small" id="wMsg"></span></form>
     <div class="scroll"><table id="wT"></table></div></div>
   <div class="panel" id="dayP" hidden style="margin-bottom:20px"><h2 id="dayH">Breadth through the day</h2>
-    <p class="sub">One point per 15-minute refresh since 9:15. Move across a chart (or tap it) to read a time; the readout shows all four at that moment.</p>
+    <p class="sub">One point per 5-minute refresh since 9:15. Move across a chart (or tap it) to read a time; the readout shows all four at that moment.</p>
     <div class="dayR" id="dayR" aria-live="polite"></div><div class="dayG" id="dayG"></div></div>
   <div class="grid2">
     <div class="panel"><h2 id="hLad">Fresh highs against fresh lows, today</h2>
@@ -159,6 +173,20 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 <section class="band tight"><div class="wrap grid2">
   <div class="panel"><h2>New 52-week highs today</h2><p class="sub">Day's high above the previous 52-week high.</p><div class="scroll"><table id="nhT"></table></div></div>
   <div class="panel"><h2>Top movers</h2><p class="sub">Biggest gainers and losers among liquid stocks.</p><div class="scroll"><table id="mvT"></table></div></div>
+</div></section>
+
+<section class="band tight" id="ocSec" hidden><div class="wrap panel">
+  <h2 id="ocH">Nifty option chain</h2>
+  <p class="sub" id="ocS"></p>
+  <div class="ocBar"><div class="seg" role="group" aria-label="Expiry" id="ocEx"></div>
+    <div class="seg" role="group" aria-label="Strikes shown" id="ocW"><button type="button" data-ow="8">±8</button><button type="button" data-ow="15">±15</button><button type="button" data-ow="99">All</button></div>
+    <button type="button" class="b2" id="ocAI" title="Copies a plain-text summary you can paste into Claude or another AI">Copy for AI</button>
+    <button type="button" class="b2" id="ocDl" title="Today's 5-minute snapshots (JSON), for your own analysis">Download today's snapshots</button>
+    <span class="small" id="ocMsg"></span></div>
+  <div class="ocF" id="ocF"></div>
+  <div id="ocDay"></div>
+  <div class="scroll"><table id="ocT"></table></div>
+  <p class="ocNote">Calls on the left, puts on the right; shaded cells are in the money; the orange-ringed row is nearest to the Nifty level. <b>OI</b> = open interest (bars show size), <b>ΔOI</b> = change since yesterday's close; <b>IV</b> is worked out on this page (Black-Scholes, 6.5% interest). <b>PCR</b> = put OI ÷ call OI. <b>Max pain</b> = the expiry level at which option buyers as a whole would lose most. <b>Call wall / put wall</b> = strikes with the most call / put OI, often read as resistance / support. Prices from 5paisa, refreshed every 5 minutes; market information, not advice.</p>
 </div></section>
 
 <footer class="band small"><div class="wrap">
@@ -512,6 +540,63 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(!
   openCard(b.dataset.ch,[...new Set([...b.closest('tbody').querySelectorAll('[data-ch]')].map(x=>x.dataset.ch))])});
 document.addEventListener('keydown',e=>{if(!$('card').open||e.target.closest?.('input'))return;
   if(e.key==='ArrowRight'){e.preventDefault();cdStep(1)}else if(e.key==='ArrowLeft'){e.preventDefault();cdStep(-1)}});
+
+// ---------------------------------------------------------------- Nifty option chain
+let OC=null,OCX=0,OCW=+(localStorage.getItem('bl_ocw')||15);
+const lakh=v=>{if(v==null)return '–';const a=Math.abs(v);return a>=1e7?nf(v/1e7,2)+' Cr':a>=1e5?nf(v/1e5,1)+' L':nf(v)};
+function ncdf(x){const t=1/(1+.2316419*Math.abs(x)),d=.3989423*Math.exp(-x*x/2),p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+function bs(S,K,T,v,call,r=.065){const d1=(Math.log(S/K)+(r+v*v/2)*T)/(v*Math.sqrt(T)),d2=d1-v*Math.sqrt(T);return call?S*ncdf(d1)-K*Math.exp(-r*T)*ncdf(d2):K*Math.exp(-r*T)*ncdf(-d2)-S*ncdf(-d1)}
+function iv(price,S,K,T,call){if(!price||!S||T<=0)return null;const intr=Math.max(0,call?S-K:K-S);if(price<=intr+.05)return null;let lo=.01,hi=3;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(bs(S,K,T,m,call)>price)hi=m;else lo=m}return (lo+hi)/2}
+function ocYears(d){const exp=Date.parse(d+'T10:00:00Z'),now=OC.t||Date.now();return Math.max((exp-now)/(365*864e5),.5/365/24)}
+function ocSum(rows,S){let c=0,p=0;rows.forEach(r=>{c+=r[3]||0;p+=r[8]||0});let mp=null,best=Infinity;rows.forEach(K=>{let v=0;rows.forEach(r=>{v+=(r[3]||0)*Math.max(0,K[0]-r[0])+(r[8]||0)*Math.max(0,r[0]-K[0])});if(v<best){best=v;mp=K[0]}});
+  const big=(j)=>rows.reduce((a,r)=>(r[j]||0)>(a[j]||0)?r:a,rows[0]||[]),dc=r=>(r[3]??0)-(r[4]??0),dp=r=>(r[8]??0)-(r[9]??0);
+  const atm=rows.reduce((a,r)=>Math.abs(r[0]-S)<Math.abs(a[0]-S)?r:a,rows[0]||[0]);
+  return {c,p,pcr:c?p/c:null,mp,cw:big(3)[0],pw:big(8)[0],cdw:rows.reduce((a,r)=>dc(r)>dc(a)?r:a,rows[0])[0],pdw:rows.reduce((a,r)=>dp(r)>dp(a)?r:a,rows[0])[0],atm}}
+function drawOC(){
+  if(!OC||!OC.ex||!OC.ex.length){$('ocSec').hidden=true;return}
+  $('ocSec').hidden=false;if(OCX>=OC.ex.length)OCX=0;
+  const E=OC.ex[OCX],S=OC.spot||(LIVE&&(LIVE.idx||[]).find(x=>x[0]==='Nifty 50')||[])[1],T=ocYears(E.d),rows=E.r,sm=ocSum(rows,S),atmK=sm.atm[0];
+  const days=Math.round((Date.parse(E.d+'T10:00:00Z')-(OC.t||Date.now()))/864e5);
+  $('ocS').textContent=`Nifty ${nf(S,2)} · prices at ${OC.hm} IST, ${fdt(OC.d)} · expiry ${fdt(E.d)}${days<=0?' (today)':` (${days} day${days>1?'s':''})`}`;
+  $('ocEx').innerHTML=OC.ex.map((e,i)=>`<button type="button" data-ox="${i}" aria-pressed="${i===OCX}">${esc(fdt(e.d).replace(/^\w+, /,''))}</button>`).join('');
+  $('ocW').querySelectorAll('[data-ow]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.ow===OCW));
+  const a=sm.atm,civ=iv(a[1],S,a[0],T,true),piv=iv(a[6],S,a[0],T,false),strd=(a[1]||0)+(a[6]||0),atmIv=civ&&piv?(civ+piv)/2:civ||piv;
+  OC._sum={sm,S,E,strd,atmIv,days};
+  $('ocF').innerHTML=[[nf(sm.pcr,2),'PCR (OI)',sm.pcr>=1.2?'puts heavy: support below':sm.pcr<=.7?'calls heavy: resistance above':''],[nf(sm.mp),'Max pain',''],[nf(sm.cw),'Call wall (resistance)',lakh(rows.find(r=>r[0]===sm.cw)?.[3])+' OI'],[nf(sm.pw),'Put wall (support)',lakh(rows.find(r=>r[0]===sm.pw)?.[8])+' OI'],
+    [nf(strd,1),'ATM straddle',S?`expected move ±${nf(100*strd/S,2)}%`:''],[atmIv?nf(100*atmIv,1)+'%':'–','ATM IV',''],[nf(sm.cdw),'Most call writing today',''],[nf(sm.pdw),'Most put writing today','']]
+    .map(([v,l,x])=>`<div><b>${esc(v)}</b><span>${esc(l)}${x?' · '+esc(x):''}</span></div>`).join('');
+  // PCR and Nifty through the day (nearest expiry points only)
+  const D=(OC.day||[]).filter(p=>p.x===OC.ex[0].d&&p.pcr!=null);
+  if(OCX===0&&D.length>1){const W=600,H=90,xs=i=>30+i*(W-60)/(D.length-1),lo=Math.min(...D.map(p=>p.pcr)),hi=Math.max(...D.map(p=>p.pcr)),y=v=>H-12-(v-lo)/((hi-lo)||1)*(H-30),
+      sl=Math.min(...D.map(p=>p.spot||Infinity)),sh=Math.max(...D.map(p=>p.spot||-Infinity)),ys=v=>H-12-(v-sl)/((sh-sl)||1)*(H-30);
+    $('ocDay').innerHTML=`<p class="small" style="margin:0 0 4px">PCR through today (orange) ${nf(D[0].pcr,2)} → ${nf(D.at(-1).pcr,2)} · Nifty (dashed) · ${esc(D[0].hm)}–${esc(D.at(-1).hm)}</p><svg viewBox="0 0 ${W} ${H}" style="max-height:110px" role="img" aria-label="PCR and Nifty through the day"><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${D.map((p,i)=>xs(i)+','+y(p.pcr)).join(' ')}"/>${isFinite(sl)?`<polyline fill="none" stroke="var(--mute)" stroke-width="1.2" stroke-dasharray="3 3" points="${D.filter(p=>p.spot).map((p,i)=>xs(D.indexOf(p))+','+ys(p.spot)).join(' ')}"/>`:''}</svg>`}
+  else $('ocDay').innerHTML='';
+  const ix=rows.findIndex(r=>r[0]===atmK),sel=OCW>=99?rows:rows.slice(Math.max(0,ix-OCW),ix+OCW+1);
+  const mc=Math.max(1,...sel.map(r=>r[3]||0)),mpo=Math.max(1,...sel.map(r=>r[8]||0));
+  const chg=(l,p)=>l!=null&&p?`<span class="${l>=p?'up':'dn'}">${sg(100*(l/p-1),1)}%</span>`:'–';
+  const bu=(l,p,d)=>l==null||p==null||!d?'':(l>=p?(d>0?'Long build-up':'Short covering'):(d>0?'Short build-up':'Long unwinding'));
+  const ivs=(pr,K,call)=>{const v=iv(pr,S,K,T,call);return v?nf(100*v,1):'–'};
+  $('ocT').innerHTML=`<thead><tr><th class="l">OI</th><th>ΔOI</th><th class="ox">Vol</th><th class="ox">IV</th><th>Chg</th><th>Call LTP</th><th class="k">Strike</th><th>Put LTP</th><th>Chg</th><th class="ox">IV</th><th class="ox">Vol</th><th>ΔOI</th><th>OI</th></tr></thead><tbody>`+
+    sel.map(r=>{const [K,cl,cp,co,cpo,cv,pl,pp,po,ppo,pv]=r,ci=K<S,pi=K>S,dc=co!=null&&cpo!=null?co-cpo:null,dp=po!=null&&ppo!=null?po-ppo:null;
+      return `<tr class="${K===atmK?'atm':''} ${K===sm.cw||K===sm.pw?'wall':''}"><td class="oi c l ${ci?'itm':''}"><i style="width:${100*(co||0)/mc}%"></i><span>${lakh(co)}</span></td><td class="${ci?'itm':''} ${dc>0?'up':dc<0?'dn':''}" title="${esc(bu(cl,cp,dc))}">${dc==null?'–':(dc>0?'+':'')+lakh(dc)}</td><td class="ox ${ci?'itm':''}">${lakh(cv)}</td><td class="ox ${ci?'itm':''}">${ivs(cl,K,true)}</td><td class="${ci?'itm':''}">${chg(cl,cp)}</td><td class="${ci?'itm':''}"><b>${nf(cl,2)}</b></td>`+
+        `<td class="k">${nf(K)}</td><td class="${pi?'itm':''}"><b>${nf(pl,2)}</b></td><td class="${pi?'itm':''}">${chg(pl,pp)}</td><td class="ox ${pi?'itm':''}">${ivs(pl,K,false)}</td><td class="ox ${pi?'itm':''}">${lakh(pv)}</td><td class="${pi?'itm':''} ${dp>0?'up':dp<0?'dn':''}" title="${esc(bu(pl,pp,dp))}">${dp==null?'–':(dp>0?'+':'')+lakh(dp)}</td><td class="oi p ${pi?'itm':''}"><i style="width:${100*(po||0)/mpo}%"></i><span>${lakh(po)}</span></td></tr>`}).join('')+'</tbody>';
+}
+function ocText(){
+  if(!OC||!OC._sum)return '';const {sm,S,E,strd,atmIv,days}=OC._sum,rows=E.r,ix=rows.findIndex(r=>r[0]===sm.atm[0]),sel=rows.slice(Math.max(0,ix-10),ix+11);
+  const n50=(LIVE&&LIVE.idx||[]).find(x=>x[0]==='Nifty 50'),D=(OC.day||[]).filter(p=>p.x===OC.ex[0].d);
+  const L=[`Please analyse this Nifty option chain as an experienced options trader. Tell me: the likely range into expiry, support and resistance from OI, what the PCR / OI changes say about positioning, whether IV looks cheap or rich, and the main risks. Do not invent numbers.`,'',
+    `Data: ${OC.d} ${OC.hm} IST (5paisa, refreshed every 5 minutes). Nifty ${nf(S,2)}${n50&&n50[2]?` (${sg(100*(n50[1]/n50[2]-1),2)}% today)`:''}.`,
+    `Expiry ${E.d} (${days<=0?'today':days+' days'}). PCR (OI) ${nf(sm.pcr,2)}; max pain ${sm.mp}; call wall ${sm.cw}; put wall ${sm.pw}; most call writing today ${sm.cdw}; most put writing today ${sm.pdw}; ATM straddle ${nf(strd,1)} (±${S?nf(100*strd/S,2):'–'}%); ATM IV ${atmIv?nf(100*atmIv,1)+'%':'n/a'}.`];
+  if(D.length>1)L.push(`PCR through the day: ${D.filter((p,i)=>i%3===0||i===D.length-1).map(p=>`${p.hm} ${nf(p.pcr,2)}`).join(', ')}.`);
+  if(O&&O.b&&O.b.w50)L.push(`Market breadth now: ${nf(100*O.b.a50/O.b.w50,1)}% of stocks above their 50-day average; advancers/decliners ${O.b.adv}/${O.b.dec}.`);
+  L.push('','Strike | Call LTP | Call OI | Call chg OI | Put LTP | Put OI | Put chg OI');
+  sel.forEach(r=>L.push([r[0],r[1],r[3],r[3]!=null&&r[4]!=null?r[3]-r[4]:'',r[6],r[8],r[8]!=null&&r[9]!=null?r[8]-r[9]:''].join(' | ')));
+  return L.join('\n')}
+async function loadOC(){try{const d=await getJSON('/api/oc',{cache:'no-store'});if(d&&d.ex&&(!OC||d.t!==OC.t)){OC=d;drawOC()}}catch{}}
+document.addEventListener('click',async e=>{const x=e.target.closest('[data-ox]'),w=e.target.closest('[data-ow]');
+  if(x){OCX=+x.dataset.ox;drawOC()}if(w){OCW=+w.dataset.ow;localStorage.setItem('bl_ocw',OCW);drawOC()}
+  if(e.target.id==='ocAI'){const t=ocText();try{await navigator.clipboard.writeText(t);$('ocMsg').textContent='Copied: paste it into Claude'}catch{$('ocMsg').textContent='Copy failed'}setTimeout(()=>$('ocMsg').textContent='',4000)}
+  if(e.target.id==='ocDl'&&OC){try{const d=await getJSON('/api/ochist?d='+OC.d,{cache:'no-store'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download=`nifty-options-${OC.d}.json`;a.click();$('ocMsg').textContent=`${(d.snaps||[]).length} snapshots`}catch{$('ocMsg').textContent='Download failed'}}});
 async function getJSON(u,o){const r=await fetch(u,o);if(r.status===401){location.href='/login';throw new Error('sign in')}if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(!LIVE.q){$('head').textContent='Waiting for the first live refresh…';$('badgeT').textContent='No live data yet';
   try{const s=await getJSON('/api/status',{cache:'no-store'});if(s.log&&s.log.pending)$('head').textContent='Fetching prices (started '+s.log.at.slice(11)+' IST, takes about a minute)…';else if(s.log&&!s.log.ok)$('head').textContent='Last refresh failed ('+s.log.at+' IST): '+s.log.error}catch{}
@@ -526,7 +611,8 @@ async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
     $('wList').innerHTML=REFS.rows.map(a=>`<option value="${esc(a[0])}">${esc(a[5]||'')}</option>`).join('');
-    if(await loadLive())await render();}catch(e){$('head').textContent='Could not load data: '+e.message}
+    if(await loadLive())await render();loadOC();}catch(e){$('head').textContent='Could not load data: '+e.message}
+  setInterval(loadOC,60000);
   setInterval(async()=>{try{const t=LIVE&&LIVE.t,was=loadLive.asked;if(await loadLive()&&(LIVE.t!==t||was)){loadLive.asked=0;if(LIVE.refs!==REFS.asOf){REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());EOD=await getJSON(SITE+'data/breadth.json?v='+Date.now());STK=null}await render()}}catch{}},60000);
 }
 $('refresh').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Refreshing…';

@@ -105,6 +105,12 @@ export default {
     if (!who) return url.pathname.startsWith("/api/") ? json({ error: "sign in" }, 401) : Response.redirect(url.origin + "/login", 303);
 
     if (url.pathname === "/api/live") return json((await env.KV.get("live")) || "{}");
+    if (url.pathname === "/api/oc") return json((await env.KV.get("oc")) || "{}");
+    if (url.pathname === "/api/ochist") {   // archived 5-minute option chain snapshots of one day
+      const d = url.searchParams.get("d") || "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ error: "d=YYYY-MM-DD" }, 400);
+      return json((await env.KV.get("oc_" + d)) || "{}");
+    }
     if (url.pathname === "/api/status") return json({ viewer: who, log: await env.KV.get("live_log", "json"), now: ist(), session: inSession() });
     if (url.pathname === "/api/refresh" && req.method === "POST") {
       const lock = await env.KV.get("refresh_lock");
