@@ -107,7 +107,8 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 #ocT td.oi span{position:relative}
 #ocT tr.wall td.k{color:var(--acc)}
 .ocNote{font-size:13px;color:var(--mute);margin:10px 0 0}
-#ocDay svg{width:100%;height:auto;display:block}#ocDay text{font-size:10px;fill:var(--mute)}
+#ocDay{margin:0 0 14px}#ocDay svg{width:100%;height:auto;display:block;max-height:340px}#ocDay text{font-size:11px;fill:var(--mute);font-variant-numeric:tabular-nums}#ocDay .ax{stroke:var(--rule);stroke-width:1}#ocDay h3{font-size:13px;font-weight:600;color:var(--mute);margin:8px 0 2px}
+#ocT tr[data-ok]{cursor:pointer}#ocT tr.ocPick td.k{background:var(--acc);color:#fff}
 @media(max-width:600px){#ocT .ox{display:none}.ocF{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chB{font:inherit;font-size:14px;line-height:1;border:0;background:none;padding:2px 4px;margin-left:3px;cursor:pointer;color:var(--mute)}.chB:hover,.chB:focus-visible{color:var(--acc)}
 #card{width:min(980px,96vw);max-height:92vh;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink)}
@@ -184,6 +185,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
     <button type="button" class="b2" id="ocDl" title="Today's 5-minute snapshots (JSON), for your own analysis">Download today's snapshots</button>
     <span class="small" id="ocMsg"></span></div>
   <div class="ocF" id="ocF"></div>
+  <div class="ocBar"><div class="seg" role="group" aria-label="Option chart" id="ocCB"><button type="button" data-occ="oi">OI by strike</button><button type="button" data-occ="doi">Change in OI</button><button type="button" data-occ="day">Through the day</button><button type="button" data-occ="stk">Strike premium</button></div><span class="small" id="ocCS"></span></div>
   <div id="ocDay"></div>
   <div class="scroll"><table id="ocT"></table></div>
   <p class="ocNote">Calls on the left, puts on the right; shaded cells are in the money; the orange-ringed row is nearest to the Nifty level. <b>OI</b> = open interest (bars show size), <b>ΔOI</b> = change since yesterday's close; <b>IV</b> is worked out on this page (Black-Scholes, 6.5% interest). <b>PCR</b> = put OI ÷ call OI. <b>Max pain</b> = the expiry level at which option buyers as a whole would lose most. <b>Call wall / put wall</b> = strikes with the most call / put OI, often read as resistance / support. Prices from 5paisa, refreshed every 5 minutes; market information, not advice.</p>
@@ -565,20 +567,16 @@ function drawOC(){
   $('ocF').innerHTML=[[nf(sm.pcr,2),'PCR (OI)',sm.pcr>=1.2?'puts heavy: support below':sm.pcr<=.7?'calls heavy: resistance above':''],[nf(sm.mp),'Max pain',''],[nf(sm.cw),'Call wall (resistance)',lakh(rows.find(r=>r[0]===sm.cw)?.[3])+' OI'],[nf(sm.pw),'Put wall (support)',lakh(rows.find(r=>r[0]===sm.pw)?.[8])+' OI'],
     [nf(strd,1),'ATM straddle',S?`expected move ±${nf(100*strd/S,2)}%`:''],[atmIv?nf(100*atmIv,1)+'%':'–','ATM IV',''],[nf(sm.cdw),'Most call writing today',''],[nf(sm.pdw),'Most put writing today','']]
     .map(([v,l,x])=>`<div><b>${esc(v)}</b><span>${esc(l)}${x?' · '+esc(x):''}</span></div>`).join('');
-  // PCR and Nifty through the day (nearest expiry points only)
-  const D=(OC.day||[]).filter(p=>p.x===OC.ex[0].d&&p.pcr!=null);
-  if(OCX===0&&D.length>1){const W=600,H=90,xs=i=>30+i*(W-60)/(D.length-1),lo=Math.min(...D.map(p=>p.pcr)),hi=Math.max(...D.map(p=>p.pcr)),y=v=>H-12-(v-lo)/((hi-lo)||1)*(H-30),
-      sl=Math.min(...D.map(p=>p.spot||Infinity)),sh=Math.max(...D.map(p=>p.spot||-Infinity)),ys=v=>H-12-(v-sl)/((sh-sl)||1)*(H-30);
-    $('ocDay').innerHTML=`<p class="small" style="margin:0 0 4px">PCR through today (orange) ${nf(D[0].pcr,2)} → ${nf(D.at(-1).pcr,2)} · Nifty (dashed) · ${esc(D[0].hm)}–${esc(D.at(-1).hm)}</p><svg viewBox="0 0 ${W} ${H}" style="max-height:110px" role="img" aria-label="PCR and Nifty through the day"><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${D.map((p,i)=>xs(i)+','+y(p.pcr)).join(' ')}"/>${isFinite(sl)?`<polyline fill="none" stroke="var(--mute)" stroke-width="1.2" stroke-dasharray="3 3" points="${D.filter(p=>p.spot).map((p,i)=>xs(D.indexOf(p))+','+ys(p.spot)).join(' ')}"/>`:''}</svg>`}
-  else $('ocDay').innerHTML='';
   const ix=rows.findIndex(r=>r[0]===atmK),sel=OCW>=99?rows:rows.slice(Math.max(0,ix-OCW),ix+OCW+1);
+  if(OCK==null||!rows.some(r=>r[0]===OCK))OCK=atmK;
+  drawOCC(sel,S,sm,E);
   const mc=Math.max(1,...sel.map(r=>r[3]||0)),mpo=Math.max(1,...sel.map(r=>r[8]||0));
   const chg=(l,p)=>l!=null&&p?`<span class="${l>=p?'up':'dn'}">${sg(100*(l/p-1),1)}%</span>`:'–';
   const bu=(l,p,d)=>l==null||p==null||!d?'':(l>=p?(d>0?'Long build-up':'Short covering'):(d>0?'Short build-up':'Long unwinding'));
   const ivs=(pr,K,call)=>{const v=iv(pr,S,K,T,call);return v?nf(100*v,1):'–'};
   $('ocT').innerHTML=`<thead><tr><th class="l">OI</th><th>ΔOI</th><th class="ox">Vol</th><th class="ox">IV</th><th>Chg</th><th>Call LTP</th><th class="k">Strike</th><th>Put LTP</th><th>Chg</th><th class="ox">IV</th><th class="ox">Vol</th><th>ΔOI</th><th>OI</th></tr></thead><tbody>`+
     sel.map(r=>{const [K,cl,cp,co,cpo,cv,pl,pp,po,ppo,pv]=r,ci=K<S,pi=K>S,dc=co!=null&&cpo!=null?co-cpo:null,dp=po!=null&&ppo!=null?po-ppo:null;
-      return `<tr class="${K===atmK?'atm':''} ${K===sm.cw||K===sm.pw?'wall':''}"><td class="oi c l ${ci?'itm':''}"><i style="width:${100*(co||0)/mc}%"></i><span>${lakh(co)}</span></td><td class="${ci?'itm':''} ${dc>0?'up':dc<0?'dn':''}" title="${esc(bu(cl,cp,dc))}">${dc==null?'–':(dc>0?'+':'')+lakh(dc)}</td><td class="ox ${ci?'itm':''}">${lakh(cv)}</td><td class="ox ${ci?'itm':''}">${ivs(cl,K,true)}</td><td class="${ci?'itm':''}">${chg(cl,cp)}</td><td class="${ci?'itm':''}"><b>${nf(cl,2)}</b></td>`+
+      return `<tr data-ok="${K}" class="${K===atmK?'atm':''} ${K===sm.cw||K===sm.pw?'wall':''} ${K===OCK?'ocPick':''}"><td class="oi c l ${ci?'itm':''}"><i style="width:${100*(co||0)/mc}%"></i><span>${lakh(co)}</span></td><td class="${ci?'itm':''} ${dc>0?'up':dc<0?'dn':''}" title="${esc(bu(cl,cp,dc))}">${dc==null?'–':(dc>0?'+':'')+lakh(dc)}</td><td class="ox ${ci?'itm':''}">${lakh(cv)}</td><td class="ox ${ci?'itm':''}">${ivs(cl,K,true)}</td><td class="${ci?'itm':''}">${chg(cl,cp)}</td><td class="${ci?'itm':''}"><b>${nf(cl,2)}</b></td>`+
         `<td class="k">${nf(K)}</td><td class="${pi?'itm':''}"><b>${nf(pl,2)}</b></td><td class="${pi?'itm':''}">${chg(pl,pp)}</td><td class="ox ${pi?'itm':''}">${ivs(pl,K,false)}</td><td class="ox ${pi?'itm':''}">${lakh(pv)}</td><td class="${pi?'itm':''} ${dp>0?'up':dp<0?'dn':''}" title="${esc(bu(pl,pp,dp))}">${dp==null?'–':(dp>0?'+':'')+lakh(dp)}</td><td class="oi p ${pi?'itm':''}"><i style="width:${100*(po||0)/mpo}%"></i><span>${lakh(po)}</span></td></tr>`}).join('')+'</tbody>';
 }
 function ocText(){
@@ -592,6 +590,55 @@ function ocText(){
   L.push('','Strike | Call LTP | Call OI | Call chg OI | Put LTP | Put OI | Put chg OI');
   sel.forEach(r=>L.push([r[0],r[1],r[3],r[3]!=null&&r[4]!=null?r[3]-r[4]:'',r[6],r[8],r[8]!=null&&r[9]!=null?r[8]-r[9]:''].join(' | ')));
   return L.join('\n')}
+
+// Option charts: OI by strike, change in OI, totals through the day, one strike's premiums through the day
+let OCC=localStorage.getItem('bl_occ')||'oi',OCK=null,OCH=null,OCHt=0;
+const CU='var(--dn)',PU='var(--up)';
+function svgLines(S,{W=1000,H=220,fmtL=v=>nf(v),fmtR=v=>nf(v),labels=[]}={}){
+  // S: [{pts:[[x,v]], c, dash, r (right axis), w}] with x = index into labels
+  const n=Math.max(2,labels.length),X=i=>50+i*(W-110)/(n-1),ax=a=>{const v=S.filter(s=>!!s.r===a).flatMap(s=>s.pts.map(p=>p[1])).filter(v=>v!=null);if(!v.length)return null;let lo=Math.min(...v),hi=Math.max(...v);if(hi-lo<1e-9){hi+=1;lo-=1}const pd=(hi-lo)*.08;return [lo-pd,hi+pd]};
+  const A=[ax(false),ax(true)],Y=(v,r)=>{const [lo,hi]=A[r?1:0];return H-22-(v-lo)/(hi-lo)*(H-40)};
+  let g='';for(let k=0;k<=3;k++){const yy=18+k*(H-40)/3;g+=`<line class="ax" x1="50" x2="${W-60}" y1="${yy}" y2="${yy}"/>`;
+    if(A[0]){const v=A[0][1]-k*(A[0][1]-A[0][0])/3;g+=`<text x="46" y="${yy+4}" text-anchor="end">${esc(fmtL(v))}</text>`}
+    if(A[1]){const v=A[1][1]-k*(A[1][1]-A[1][0])/3;g+=`<text x="${W-56}" y="${yy+4}">${esc(fmtR(v))}</text>`}}
+  const step=Math.ceil(n/10);labels.forEach((l,i)=>{if(i%step===0||i===n-1)g+=`<text x="${X(i)}" y="${H-4}" text-anchor="middle">${esc(l)}</text>`});
+  S.forEach(s=>{const P=s.pts.filter(p=>p[1]!=null);if(P.length)g+=`<polyline fill="none" stroke="${s.c}" stroke-width="${s.w||2}" ${s.dash?'stroke-dasharray="4 3"':''} points="${P.map(p=>X(p[0]).toFixed(1)+','+Y(p[1],s.r).toFixed(1)).join(' ')}"/>`});
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`}
+function drawOCC(sel,S,sm,E){
+  $('ocCB').querySelectorAll('[data-occ]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.occ===OCC));
+  const box=$('ocDay'),cs=$('ocCS');
+  if(OCC==='oi'||OCC==='doi'){
+    const d=OCC==='doi',W=1000,H=280,n=sel.length,bw=(W-80)/n,vc=r=>d?(r[3]??0)-(r[4]??0):r[3]||0,vp=r=>d?(r[8]??0)-(r[9]??0):r[8]||0;
+    const mx=Math.max(1,...sel.map(r=>Math.abs(vc(r))),...sel.map(r=>Math.abs(vp(r)))),z=d?(H-30)/2+6:H-24,sc=d?(H-48)/2/mx:(H-40)/mx,X=i=>40+i*bw;
+    let g=`<line class="ax" x1="40" x2="${W-40}" y1="${z}" y2="${z}"/>`;
+    const kx=K=>{let i=sel.findIndex(r=>r[0]>=K);if(i<=0)return X(Math.max(i,0))+bw/2;const a=sel[i-1][0],b=sel[i][0];return X(i-1)+bw/2+(K-a)/(b-a)*bw};
+    sel.forEach((r,i)=>{const c=vc(r),p=vp(r),w=Math.max(1,bw*.36);
+      g+=`<g><title>${nf(r[0])}: call ${d?'ΔOI ':'OI '}${lakh(c)} · put ${d?'ΔOI ':'OI '}${lakh(p)}</title><rect x="${X(i)+bw*.12}" y="${c>=0?z-c*sc:z}" width="${w}" height="${Math.max(.5,Math.abs(c)*sc)}" fill="${CU}" opacity=".8"/><rect x="${X(i)+bw*.5}" y="${p>=0?z-p*sc:z}" width="${w}" height="${Math.max(.5,Math.abs(p)*sc)}" fill="${PU}" opacity=".8"/><rect x="${X(i)}" y="0" width="${bw}" height="${H-20}" fill="transparent"/></g>`;
+      if(i%Math.ceil(n/14)===0)g+=`<text x="${X(i)+bw/2}" y="${H-4}" text-anchor="middle">${nf(r[0])}</text>`});
+    if(S){const x=kx(S);g+=`<line x1="${x}" x2="${x}" y1="8" y2="${H-22}" stroke="var(--acc)" stroke-width="1.5"/><text x="${x+4}" y="16" style="fill:var(--acc)">Nifty ${nf(S)}</text>`}
+    if(sm.mp!=null&&sel.some(r=>r[0]===sm.mp)){const x=kx(sm.mp);g+=`<line x1="${x}" x2="${x}" y1="24" y2="${H-22}" stroke="var(--mute)" stroke-dasharray="4 3"/><text x="${x+4}" y="32">max pain ${nf(sm.mp)}</text>`}
+    box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${d?'Change in open interest':'Open interest'} by strike">${g}</svg>`;
+    cs.innerHTML=`<span style="color:${CU}">■</span> calls <span style="color:${PU}">■</span> puts · ${d?'change since yesterday: above the line = new positions, below = closed':'open interest'} · expiry ${esc(fdt(E.d))} · hover a bar for figures`;
+  }else if(OCC==='day'){
+    const D=(OC.day||[]).filter(p=>p.x===E.d);
+    if(D.length<2){box.innerHTML='<p class="small">Builds up through the session: one point every 5 minutes (nearest expiry only).</p>';cs.textContent='';return}
+    const lab=D.map(p=>p.hm);
+    box.innerHTML=`<h3>Total call OI (red) and put OI (green)</h3>`+svgLines([{pts:D.map((p,i)=>[i,p.coi]),c:CU},{pts:D.map((p,i)=>[i,p.poi]),c:PU}],{H:200,labels:lab,fmtL:lakh})+
+      `<h3>PCR (orange, left) and Nifty (dashed, right)</h3>`+svgLines([{pts:D.map((p,i)=>[i,p.pcr]),c:'var(--acc)'},{pts:D.map((p,i)=>[i,p.spot]),c:'var(--mute)',dash:1,r:1,w:1.5}],{H:170,labels:lab,fmtL:v=>nf(v,2)});
+    cs.textContent=`${D[0].hm}–${D.at(-1).hm} · PCR ${nf(D[0].pcr,2)} → ${nf(D.at(-1).pcr,2)}`;
+  }else{
+    cs.textContent=`Strike ${nf(OCK)} · click a row in the table to change it`;
+    if(!OCH||Date.now()-OCHt>4*60e3||OCH.d!==OC.d){box.innerHTML='<p class="small">Loading today\'s snapshots…</p>';OCHt=Date.now();
+      getJSON('/api/ochist?d='+OC.d,{cache:'no-store'}).then(h=>{OCH=h;if(OCC==='stk')drawOC()}).catch(()=>{box.innerHTML='<p class="small">Could not load today\'s snapshots.</p>'});if(!OCH||OCH.d!==OC.d)return}
+    const P=[...(OCH.snaps||[])].sort((a,b)=>a.hm<b.hm?-1:1).map(s=>{const e=(s.ex||[]).find(x=>x.d===E.d),r=e&&e.r.find(z=>z[0]===OCK);return r?{hm:s.hm,c:r[1],p:r[6],s:s.spot,co:r[3],po:r[8]}:null}).filter(Boolean);
+    if(P.length<2){box.innerHTML=`<p class="small">Not enough snapshots yet for strike ${nf(OCK)} (kept for strikes within 25 of the money, every 5 minutes in market hours).</p>`;return}
+    const lab=P.map(p=>p.hm);
+    box.innerHTML=`<h3>${nf(OCK)} call (red) and put (green) price, Nifty dashed (right)</h3>`+svgLines([{pts:P.map((p,i)=>[i,p.c]),c:CU},{pts:P.map((p,i)=>[i,p.p]),c:PU},{pts:P.map((p,i)=>[i,p.s]),c:'var(--mute)',dash:1,r:1,w:1.5}],{H:220,labels:lab,fmtL:v=>nf(v,1)})+
+      `<h3>${nf(OCK)} call OI (red) and put OI (green)</h3>`+svgLines([{pts:P.map((p,i)=>[i,p.co]),c:CU},{pts:P.map((p,i)=>[i,p.po]),c:PU}],{H:150,labels:lab,fmtL:lakh});
+  }}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-occ]'),r=e.target.closest('#ocT tr[data-ok]');
+  if(b){OCC=b.dataset.occ;localStorage.setItem('bl_occ',OCC);drawOC()}
+  if(r){OCK=+r.dataset.ok;if(OCC!=='stk'){OCC='stk';localStorage.setItem('bl_occ',OCC)}drawOC();$('ocDay').scrollIntoView({block:'nearest',behavior:'smooth'})}});
 async function loadOC(){try{const d=await getJSON('/api/oc',{cache:'no-store'});if(d&&d.ex&&(!OC||d.t!==OC.t)){OC=d;drawOC()}}catch{}}
 document.addEventListener('click',async e=>{const x=e.target.closest('[data-ox]'),w=e.target.closest('[data-ow]');
   if(x){OCX=+x.dataset.ox;drawOC()}if(w){OCW=+w.dataset.ow;localStorage.setItem('bl_ocw',OCW);drawOC()}
