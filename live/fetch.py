@@ -77,8 +77,9 @@ def kv_namespace() -> str:
     return ns
 
 
-def kv_put(ns: str, key: str, value: str) -> None:
+def kv_put(ns: str, key: str, value: str, ttl: int | None = None) -> None:
     r = requests.put(f"{KV_API}/{ns}/values/{key}", data=value.encode(),
+                     params={"expiration_ttl": ttl} if ttl else None,
                      headers={"Authorization": f"Bearer {CF_TOKEN}", "Content-Type": "text/plain"}, timeout=30)
     if not r.ok:
         raise RuntimeError(f"Cloudflare KV write {key} failed: HTTP {r.status_code}")
@@ -210,12 +211,145 @@ def nse_quotes(syms: set) -> tuple[dict, list, str | None, float | None]:
     return got, idx, stamp, age
 
 
+# ---------------------------------------------------------------- Nifty option chain (5paisa)
+OC_EXPIRIES = 3        # nearest expiries fetched every run
+OC_ARCHIVE_STRIKES = 25  # strikes each side of the money kept in the daily archive (for later analysis)
+OC_ARCHIVE_DAYS = 90
+
+
+def _ms_list(obj) -> list[int]:
+    return sorted({int(m) for m in re.findall(r"Date\((\d{10,})", json.dumps(obj))})
+
+
+def option_chain(client, spot: float | None) -> dict:
+    """Nifty option chain for the nearest expiries. Rows: [strike, call ltp, call prev close, call OI,
+    call prev OI, call volume, put ltp, put prev close, put OI, put prev OI, put volume]."""
+    ex = quiet(client.get_expiry, "N", "NIFTY")
+    today_ms = int((ist().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(hours=5, minutes=30)).timestamp() * 1000)
+    ms = [m for m in _ms_list(ex) if m >= today_ms - 3600000][:OC_EXPIRIES]
+    if not ms:
+        raise RuntimeError("5paisa returned no Nifty expiries")
+    out, keys = [], []
+    for m in ms:
+        resp = quiet(client.get_option_chain, "N", "NIFTY", m)
+        opts = (resp or {}).get("Options") or ((resp or {}).get("body") or {}).get("Options") or []
+        if opts and not keys:
+            keys = sorted(opts[0].keys())
+        by: dict = {}
+        for o in opts:
+            k = o.get("StrikeRate")
+            side = str(o.get("CPType") or "").upper()
+            if not k or side not in ("CE", "PE"):
+                continue
+            r = by.setdefault(float(k), [float(k)] + [None] * 10)
+            j = 1 if side == "CE" else 6
+            r[j:j + 5] = [o.get("LastRate"), o.get("PreviousClose"), o.get("OpenInterest"),
+                          o.get("Prev_OI", o.get("PrevOI")), o.get("Volume")]
+        rows = [by[k] for k in sorted(by)]
+        if rows:
+            out.append({"d": ist(m / 1000).strftime("%Y-%m-%d"), "r": rows})
+    if not out:
+        raise RuntimeError("5paisa option chain empty")
+    return {"spot": spot, "ex": out, "keys": keys}
+
+
+def oc_summary(rows: list, spot: float | None) -> dict:
+    """Put/call ratio of open interest, max pain, and the strikes with the most call / put OI."""
+    rows = [r for r in rows if r[3] is not None or r[8] is not None]
+    coi = sum(r[3] or 0 for r in rows)
+    poi = sum(r[8] or 0 for r in rows)
+    pain = None
+    if rows:
+        pain = min(rows, key=lambda K: sum((r[3] or 0) * max(0, K[0] - r[0]) + (r[8] or 0) * max(0, r[0] - K[0])
+                                           for r in rows))[0]
+    cw = max(rows, key=lambda r: r[3] or 0)[0] if rows else None
+    pw = max(rows, key=lambda r: r[8] or 0)[0] if rows else None
+    return {"pcr": round(poi / coi, 3) if coi else None, "mp": pain, "cw": cw, "pw": pw, "coi": coi, "poi": poi,
+            "spot": spot}
+
+
+def store_option_chain(ns: str, oc: dict, now: datetime) -> dict:
+    """KV "oc" = latest chain + today's summary points; KV "oc_<date>" = archive of trimmed snapshots."""
+    d, hm = now.strftime("%Y-%m-%d"), now.strftime("%H:%M")
+    near = oc["ex"][0]
+    sm = oc_summary(near["r"], oc["spot"])
+    mins = now.hour * 60 + now.minute
+    in_session = now.weekday() < 5 and 9 * 60 + 14 <= mins <= 15 * 60 + 36
+    prev = kv_get(ns, "oc") or {}
+    day = [p for p in prev.get("day") or [] if p.get("hm") != hm] if prev.get("d") == d else []
+    if in_session:
+        day.append({"hm": hm, "x": near["d"], **sm})
+        day.sort(key=lambda p: p["hm"])
+    doc = {"t": int(time.time() * 1000), "d": d, "hm": hm, "spot": oc["spot"], "ex": oc["ex"], "sum": sm, "day": day}
+    kv_put(ns, "oc", json.dumps(doc, separators=(",", ":")))
+    if in_session:
+        try:
+            arch = kv_get(ns, f"oc_{d}") or {"d": d, "snaps": []}
+            atm = oc["spot"] or near["r"][len(near["r"]) // 2][0]
+            snap = {"hm": hm, "spot": oc["spot"], "ex": []}
+            for e in oc["ex"]:
+                r = sorted(e["r"], key=lambda z: abs(z[0] - atm))[:2 * OC_ARCHIVE_STRIKES + 1]
+                snap["ex"].append({"d": e["d"], "r": sorted(r)})
+            arch["snaps"] = [x for x in arch["snaps"] if x.get("hm") != hm] + [snap]
+            kv_put(ns, f"oc_{d}", json.dumps(arch, separators=(",", ":")), ttl=OC_ARCHIVE_DAYS * 86400)
+        except Exception as e:
+            print("option archive skipped:", clean(e))
+    return sm
+
+
 # ---------------------------------------------------------------- 5paisa (backup)
+_CLIENT = None
+_NS = ""          # KV namespace, set by fetch_once (for the cached 5paisa session)
+_FRESH = False    # True once this run has done a real login
+
+
+def fp_client(fresh: bool = False):
+    """5paisa client shared by the stock top-up and the option chain. Reuses today's session token
+    (KV "fp_sess", private: the Worker never serves it) so the job logs in about once a day."""
+    global _CLIENT, _FRESH
+    if _CLIENT is not None and not (fresh and not _FRESH):
+        return _CLIENT
+    d = ist().strftime("%Y-%m-%d")
+    if not fresh and _NS:
+        try:
+            c = kv_get(_NS, "fp_sess") or {}
+            if c.get("d") == d and c.get("a"):
+                from py5paisa import FivePaisaClient
+                cl = quiet(FivePaisaClient, cred=_cred())
+                cl.set_access_token(c["a"], c["c"])
+                _CLIENT = cl
+                return cl
+        except Exception:
+            pass
+    _CLIENT, _FRESH = login(), True
+    try:
+        if _NS:
+            kv_put(_NS, "fp_sess", json.dumps({"d": d, "a": _CLIENT.access_token, "c": _CLIENT.client_code}), ttl=20 * 3600)
+    except Exception:
+        pass
+    return _CLIENT
+
+
+def with_fp(fn, ok=bool):
+    """Run fn(client); if it fails or ok(result) is false on a reused session, log in afresh and retry once."""
+    try:
+        res = fn(fp_client())
+        if ok(res) or _FRESH:
+            return res
+    except Exception:
+        if _FRESH:
+            raise
+    return fn(fp_client(fresh=True))
+
+
+def _cred() -> dict:
+    return {"APP_NAME": S["FP_APP_NAME"], "APP_SOURCE": S["FP_APP_SOURCE"], "USER_ID": S["FP_USER_ID"],
+            "PASSWORD": S["FP_PASSWORD"], "USER_KEY": S["FP_USER_KEY"], "ENCRYPTION_KEY": S["FP_ENCRYPTION_KEY"]}
+
+
 def login():
     from py5paisa import FivePaisaClient
-    cred = {"APP_NAME": S["FP_APP_NAME"], "APP_SOURCE": S["FP_APP_SOURCE"], "USER_ID": S["FP_USER_ID"],
-            "PASSWORD": S["FP_PASSWORD"], "USER_KEY": S["FP_USER_KEY"], "ENCRYPTION_KEY": S["FP_ENCRYPTION_KEY"]}
-    client = quiet(FivePaisaClient, cred=cred)
+    client = quiet(FivePaisaClient, cred=_cred())
     code = pyotp.TOTP(S["FP_TOTP_SECRET"].replace(" ", "")).now()
     quiet(client.get_totp_session, S["FP_CLIENT_CODE"], code, S["FP_PIN"])
     if not (getattr(client, "access_token", None) or getattr(client, "Jwt_token", None)):
@@ -239,7 +373,10 @@ def tick_date(s) -> str | None:
 def fivepaisa_fill(q: list, codes: list, want: list) -> tuple[int, str | None, list]:
     """5paisa quotes for the rows in want (indexes into codes), written into q. Returns the number
     priced, the quote date and the index list."""
-    client = login()
+    return with_fp(lambda cl: _fill(cl, q, codes, want), ok=lambda r: r[0] > 0)
+
+
+def _fill(client, q: list, codes: list, want: list) -> tuple[int, str | None, list]:
     got, last = 0, None
     for i in range(0, len(want), BATCH):
         part = want[i:i + BATCH]
@@ -270,6 +407,8 @@ def fivepaisa_fill(q: list, codes: list, want: list) -> tuple[int, str | None, l
 
 def fetch_once(ns: str) -> dict:
     """Read every quote (NSE first, 5paisa for the rest) and write KV "live". Returns counts for the log."""
+    global _NS
+    _NS = ns
     now = ist()
     codes = requests.get(SITE + "data/live_codes.json", timeout=30).json()
     refs = requests.get(SITE + "data/refs.json", timeout=30).json()
@@ -358,6 +497,19 @@ def fetch_once(ns: str) -> dict:
     except Exception as e:
         print("intraday history skipped:", clean(e))
     kv_put(ns, "live", json.dumps(live, separators=(",", ":")))
+    # Nifty option chain: separate, never affects the stock prices above.
+    try:
+        if any(not S[k] for k in NAMES):
+            raise RuntimeError("5paisa secrets missing")
+        spot = next((v for n, v, p in idx if n == "Nifty 50"), None)
+        oc = with_fp(lambda cl: option_chain(cl, spot))
+        sm = store_option_chain(ns, oc, now)
+        info.update(oc=len(oc["ex"]), ocRows=sum(len(e["r"]) for e in oc["ex"]), ocPcr=sm["pcr"])
+        if oc["keys"]:
+            info["ocKeys"] = ",".join(oc["keys"])[:300]
+    except Exception as e:
+        info["ocError"] = f"{type(e).__name__}: {clean(e)}"
+        print(f"::warning::Option chain skipped: {info['ocError']}")
     return {"priced": got, "of": len(q), "tick": last, "idx": len(idx), **info,
             "src": "+".join(info["src"])}
 
@@ -372,7 +524,7 @@ def main() -> int:
     for attempt in range(1, TRIES + 1):
         try:
             ns = ns or kv_namespace()
-            for k in ("nse", "nseAge", "nseError", "fp", "fpError", "kept"):
+            for k in ("nse", "nseAge", "nseError", "fp", "fpError", "kept", "oc", "ocRows", "ocPcr", "ocKeys", "ocError"):
                 log.pop(k, None)
             log.update(ok=True, **fetch_once(ns))
             log.pop("error", None)
@@ -393,7 +545,8 @@ def main() -> int:
     if log.get("ok"):   # counts only (the Actions log is public)
         print(f"::notice::Priced {log.get('priced')}/{log.get('of')} via {log.get('src')} "
               f"(NSE {log.get('nse', 0)}, 5paisa {log.get('fp', 0)}, carried over {log.get('kept', 0)}, "
-              f"NSE data age {log.get('nseAge')} min)")
+              f"NSE data age {log.get('nseAge')} min); options: {log.get('oc', 0)} expiries, "
+              f"{log.get('ocRows', 0)} strikes, PCR {log.get('ocPcr')}; fields {log.get('ocKeys', '-')}")
     print(json.dumps(log))
     return 0 if log.get("ok") else 1
 
