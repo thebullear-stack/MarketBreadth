@@ -297,6 +297,146 @@ def store_option_chain(ns: str, oc: dict, now: datetime) -> dict:
     return sm
 
 
+# ---------------------------------------------------------------- Checklist paper trades
+# A fixed-rule forward test of the page's trading checklist (no orders: prices only, read from the
+# option chain). Same scoring as the page's ckDo(). Entry at the first run from 09:45 IST (not after
+# 10:30), nearest expiry, 1 lot; exit at target / stop on the Nifty level, else at the first run from
+# 15:15 IST. Results in KV "paper", shown on the page and kept indefinitely (small).
+PAPER_ENTRY, PAPER_LATEST, PAPER_EXIT = 9 * 60 + 45, 10 * 60 + 30, 15 * 60 + 15
+PAPER_LOT = 65         # Nifty lot size used for rupee P&L (check NSE's current lot size)
+
+
+def _dmin(hm: str) -> int:
+    h, m = hm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def checklist_bias(oc: dict, live_day: list, phase: dict | None, last_p50: float | None) -> dict:
+    """The page's checklist score and bias, from the latest data."""
+    near = oc["ex"][0]
+    rows, S = near["r"], oc["spot"]
+    sm = oc_summary(rows, S)
+    atm = min(rows, key=lambda r: abs(r[0] - S)) if S else rows[len(rows) // 2]
+    ix = rows.index(atm)
+    win = rows[max(0, ix - 5): ix + 6]
+    dC = sum((r[3] or 0) - (r[4] or 0) for r in win)
+    dP = sum((r[8] or 0) - (r[9] or 0) for r in win)
+    sig, sc = [], 0
+
+    def add(v, txt):
+        nonlocal sc
+        sc += v
+        sig.append([v, txt])
+    if phase:
+        add(1 if phase.get("state") == "U" else -1 if phase.get("state") == "C" else 0, f"phase {phase.get('name')}")
+    pt = live_day[-1] if live_day else None
+    if pt and last_p50 is not None:
+        add(1 if pt["p50"] > last_p50 + 1 else -1 if pt["p50"] < last_p50 - 1 else 0, f"breadth {pt['p50']}% vs {last_p50}%")
+    if pt and pt["adv"] + pt["dec"]:
+        add(1 if pt["adv"] > 1.2 * pt["dec"] else -1 if pt["dec"] > 1.2 * pt["adv"] else 0, f"adv/dec {pt['adv']}/{pt['dec']}")
+    D = [p for p in oc.get("day") or [] if p.get("x") == near["d"] and p.get("pcr") is not None]
+    if len(D) > 1:
+        t = D[-1]["pcr"] - D[0]["pcr"]
+        add(1 if t > .05 else -1 if t < -.05 else 0, f"PCR {D[0]['pcr']:.2f}->{D[-1]['pcr']:.2f}")
+    add(1 if dP > 0 and dP > 1.2 * max(dC, 0) else -1 if dC > 0 and dC > 1.2 * max(dP, 0) else 0, f"dOI puts {dP:+.0f} calls {dC:+.0f}")
+    if sm["mp"] is not None and S:
+        add(1 if S > sm["mp"] * 1.001 else -1 if S < sm["mp"] * .999 else 0, f"Nifty {S:.0f} vs max pain {sm['mp']:.0f}")
+    # participation alert (page's partAlert): rally losing participation
+    bad = False
+    P = [p for p in live_day if p.get("adv", 0) + p.get("dec", 0) > 0]
+    if len(P) >= 3:
+        L = P[-1]
+        t = _dmin(L["hm"])
+        W = [p for p in P[:-1] if _dmin(p["hm"]) >= t - 60]
+        sh = lambda p: 100 * p["adv"] / (p["adv"] + p["dec"])
+        if W and t - _dmin(W[0]["hm"]) >= 30 and L.get("nf") is not None and L["nf"] >= 0:
+            bad = max(sh(p) for p in W) - sh(L) >= 10
+    room = min((sm["cw"] - S) / S, (S - sm["pw"]) / S) if S and sm["cw"] and sm["pw"] else 0
+    pcr_mid = sm["pcr"] is not None and .8 <= sm["pcr"] <= 1.2
+    if bad:
+        bias = "Unclear"
+        sig.append([0, "participation alert: Nifty and breadth disagree"])
+    elif sc >= 3:
+        bias = "Bullish"
+    elif sc <= -3:
+        bias = "Bearish"
+    elif abs(sc) <= 1 and pcr_mid and room > .003:
+        bias = "Range"
+    else:
+        bias = "Unclear"
+    return {"bias": bias, "score": sc, "sig": sig, "sm": sm, "atm": atm, "strd": (atm[1] or 0) + (atm[6] or 0)}
+
+
+def _price(oc: dict, x: str, k: float, cp: str):
+    e = next((e for e in oc["ex"] if e["d"] == x), None)
+    r = next((r for r in (e or {}).get("r", []) if r[0] == k), None)
+    return None if not r else r[1] if cp == "CE" else r[6]
+
+
+def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
+    """Advance today's paper trade by one run. Returns a short status for the log."""
+    if now.weekday() >= 5:
+        return "weekend"
+    d, hm, mins = now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), now.hour * 60 + now.minute
+    P = kv_get(ns, "paper") or {"trades": []}
+    T = P["trades"]
+    cur = next((t for t in T if t["d"] == d), None)
+    S = oc.get("spot")
+    if cur is None:
+        if not (PAPER_ENTRY <= mins <= PAPER_LATEST) or not S or oc.get("d") != d:
+            return "waiting"
+        try:
+            eod = requests.get(SITE + "data/breadth.json", timeout=30).json()
+            phase, last_p50 = (eod.get("meta") or {}).get("phase"), (eod.get("days") or [{}])[-1].get("pct50")
+        except Exception:
+            phase, last_p50 = None, None
+        b = checklist_bias(oc, live_day, phase, last_p50)
+        x, k, sm, strd = oc["ex"][0]["d"], b["atm"][0], b["sm"], b["strd"]
+        t = {"d": d, "x": x, "bias": b["bias"], "score": b["score"], "sig": b["sig"], "inAt": hm, "spotIn": S,
+             "pcr": sm["pcr"], "mp": sm["mp"], "cw": sm["cw"], "pw": sm["pw"], "strd": round(strd, 2), "status": "open"}
+        if b["bias"] == "Bullish":
+            t["legs"] = [{"k": k, "cp": "CE", "side": 1, "en": _price(oc, x, k, "CE")}]
+            t["stop"] = round(S - strd / 2, 1)
+            t["target"] = sm["cw"] if sm["cw"] and sm["cw"] > S else round(S + strd, 1)
+        elif b["bias"] == "Bearish":
+            t["legs"] = [{"k": k, "cp": "PE", "side": 1, "en": _price(oc, x, k, "PE")}]
+            t["stop"] = round(S + strd / 2, 1)
+            t["target"] = sm["pw"] if sm["pw"] and sm["pw"] < S else round(S - strd, 1)
+        elif b["bias"] == "Range":
+            t["legs"] = [{"k": k, "cp": "CE", "side": -1, "en": _price(oc, x, k, "CE")},
+                         {"k": k, "cp": "PE", "side": -1, "en": _price(oc, x, k, "PE")}]
+            t["stop"] = [round(S - strd, 1), round(S + strd, 1)]
+            t["target"] = None
+        else:
+            t.update(status="skip", legs=[], why="bias unclear: no trade")
+        if t["legs"] and any(l["en"] is None for l in t["legs"]):
+            t.update(status="skip", legs=[], why="no option price at entry")
+        T.append(t)
+        kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
+        return f"entered {t['bias']}" if t["status"] == "open" else "skipped"
+    if cur["status"] != "open" or not S:
+        return cur["status"]
+    why = None
+    if cur["bias"] == "Bullish":
+        why = "target" if S >= cur["target"] else "stop" if S <= cur["stop"] else None
+    elif cur["bias"] == "Bearish":
+        why = "target" if S <= cur["target"] else "stop" if S >= cur["stop"] else None
+    elif cur["bias"] == "Range":
+        why = "stop" if S <= cur["stop"][0] or S >= cur["stop"][1] else None
+    if not why and mins >= PAPER_EXIT:
+        why = "time 15:15"
+    if not why:
+        return "holding"
+    for l in cur["legs"]:
+        l["ex"] = _price(oc, cur["x"], l["k"], l["cp"])
+    if any(l["ex"] is None for l in cur["legs"]):
+        return "holding (no exit price)"
+    pts = sum(l["side"] * (l["ex"] - l["en"]) for l in cur["legs"])
+    cur.update(status="closed", outAt=hm, spotOut=S, why=why, pts=round(pts, 2), rs=round(pts * PAPER_LOT))
+    kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
+    return f"closed {why} {pts:+.1f} pts"
+
+
 # ---------------------------------------------------------------- 5paisa (backup)
 _CLIENT = None
 _NS = ""          # KV namespace, set by fetch_once (for the cached 5paisa session)
@@ -504,6 +644,13 @@ def fetch_once(ns: str) -> dict:
         spot = next((v for n, v, p in idx if n == "Nifty 50"), None)
         oc = with_fp(lambda cl: option_chain(cl, spot))
         sm = store_option_chain(ns, oc, now)
+        try:
+            ocd = kv_get(ns, "oc") or {}
+            oc_full = dict(oc, day=ocd.get("day") or [], d=now.strftime("%Y-%m-%d"))
+            info["paper"] = paper_step(ns, now, oc_full, live.get("day") or [])
+        except Exception as e:
+            info["paper"] = f"error {type(e).__name__}: {clean(e)}"
+            print(f"::warning::Paper trade step failed: {info['paper']}")
         info.update(oc=len(oc["ex"]), ocRows=sum(len(e["r"]) for e in oc["ex"]), ocPcr=sm["pcr"])
         if oc["keys"]:
             info["ocKeys"] = ",".join(oc["keys"])[:300]
@@ -524,7 +671,7 @@ def main() -> int:
     for attempt in range(1, TRIES + 1):
         try:
             ns = ns or kv_namespace()
-            for k in ("nse", "nseAge", "nseError", "fp", "fpError", "kept", "oc", "ocRows", "ocPcr", "ocKeys", "ocError"):
+            for k in ("nse", "nseAge", "nseError", "fp", "fpError", "kept", "oc", "ocRows", "ocPcr", "ocKeys", "ocError", "paper"):
                 log.pop(k, None)
             log.update(ok=True, **fetch_once(ns))
             log.pop("error", None)
@@ -546,7 +693,7 @@ def main() -> int:
         print(f"::notice::Priced {log.get('priced')}/{log.get('of')} via {log.get('src')} "
               f"(NSE {log.get('nse', 0)}, 5paisa {log.get('fp', 0)}, carried over {log.get('kept', 0)}, "
               f"NSE data age {log.get('nseAge')} min); options: {log.get('oc', 0)} expiries, "
-              f"{log.get('ocRows', 0)} strikes, PCR {log.get('ocPcr')}; fields {log.get('ocKeys', '-')}")
+              f"{log.get('ocRows', 0)} strikes, PCR {log.get('ocPcr')}; paper trade: {log.get('paper', '-')}")
     print(json.dumps(log))
     return 0 if log.get("ok") else 1
 

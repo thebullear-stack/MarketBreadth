@@ -106,6 +106,7 @@ export default {
 
     if (url.pathname === "/api/live") return json((await env.KV.get("live")) || "{}");
     if (url.pathname === "/api/oc") return json((await env.KV.get("oc")) || "{}");
+    if (url.pathname === "/api/paper") return json((await env.KV.get("paper")) || '{"trades":[]}');
     if (url.pathname === "/api/journal") {   // each viewer's own option trades journal
       const key = "journal_" + who;
       if (req.method === "PUT") {

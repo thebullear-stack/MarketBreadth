@@ -224,6 +224,11 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
     <button type="button" id="jAI">Copy journal for AI review</button><button type="button" id="jCsv">Download CSV</button></div>
   <div class="ocF" id="jSum"></div>
   <div class="scroll"><table id="jT"></table></div>
+  <h2 style="margin-top:26px">Checklist paper trades (automatic)</h2>
+  <p class="sub">A fixed-rule test of the checklist, logged by the system every trading day; no orders are placed. At the first refresh from 9:45 it takes the checklist's bias: <b>Bullish</b> = buy the ATM call, <b>Bearish</b> = buy the ATM put, <b>Range</b> = sell the ATM straddle, <b>Unclear</b> = no trade. Nearest expiry, 1 lot (65 units). Exit when Nifty reaches the target (next wall, or the expected move) or the stop (half the expected move against; for Range a full expected move either way), else at 3:15 pm. Prices are the 5-minute option chain's last prices, before charges and slippage.</p>
+  <div class="jb"><button type="button" id="pAI">Copy paper trades for AI review</button><span class="small" id="pMsg"></span></div>
+  <div class="ocF" id="pSum"></div>
+  <div class="scroll"><table id="pT"></table></div>
 </div></section>
 
 <footer class="band small"><div class="wrap">
@@ -754,7 +759,27 @@ document.addEventListener('click',async e=>{
       ...T.map(t=>{const c=t.ctx||{};return [t.d+' '+(t.t||''),t.st,t.legs,t.dc==='C'?'credit':'debit',t.en,t.ex===''?'open':t.ex,t.q,jPnl(t)==null?'':Math.round(jPnl(t)),`${c.bias||''} (${c.score??''})`,c.S,c.pcr,c.mp,`${c.pw??''}/${c.cw??''}`,c.strd,c.iv,c.p50,(t.nt||'').replace(/\n/g,' ')].join(' | ')})].join('\n');
     try{await navigator.clipboard.writeText(txt);$('jMsg').textContent='Copied: paste it into Claude'}catch{$('jMsg').textContent='Copy failed'}setTimeout(()=>$('jMsg').textContent='',4000)}
 });
-async function loadOC(){try{const d=await getJSON('/api/oc',{cache:'no-store'});if(d&&d.ex&&(!OC||d.t!==OC.t)){OC=d;drawOC();ckDo();jDraw()}}catch{}}
+
+// ---------------------------------------------------------------- Checklist paper trades (KV "paper", written by the fetch job)
+let PP={trades:[]};
+async function pLoad(){try{PP=await getJSON('/api/paper',{cache:'no-store'});PP.trades=PP.trades||[];pDraw()}catch{}}
+function pDraw(){
+  const T=[...PP.trades].sort((a,b)=>b.d.localeCompare(a.d)),C=T.filter(t=>t.status==='closed'),W=C.filter(t=>t.pts>0),tot=C.reduce((a,t)=>a+(t.rs||0),0);
+  const by=b=>{const x=C.filter(t=>t.bias===b);return x.length?`${sg(x.reduce((a,t)=>a+(t.rs||0),0),0)} (${x.length})`:'–'};
+  $('pSum').innerHTML=[[String(C.length),`closed trades (${T.filter(t=>t.status==='skip').length} days no trade)`],[C.length?nf(100*W.length/C.length,0)+'%':'–','win rate'],[sg(tot,0),'total P&L ₹ (1 lot, before charges)',tot>=0?'up':'dn'],[C.length?sg(C.reduce((a,t)=>a+t.pts,0)/C.length,1):'–','average points per trade'],
+    [by('Bullish'),'Bullish days ₹ (trades)'],[by('Bearish'),'Bearish days ₹ (trades)'],[by('Range'),'Range days ₹ (trades)'],[T.length?esc(T[0].d):'–','latest day logged']]
+    .map(([v,l,c])=>`<div><b class="${c||''}">${v}</b><span>${esc(l)}</span></div>`).join('');
+  const leg=l=>`${l.side>0?'Buy':'Sell'} ${nf(l.k)} ${l.cp}`;
+  $('pT').innerHTML=T.length?`<thead><tr><th>Date</th><th class="l">Bias (score)</th><th class="l">Trade</th><th>In</th><th>Nifty in</th><th>Entry</th><th>Out</th><th>Nifty out</th><th>Exit</th><th class="l">Why out</th><th>Points</th><th>₹ (1 lot)</th><th class="l">Signals at entry</th></tr></thead><tbody>`+
+    T.map(t=>{const en=(t.legs||[]).map(l=>nf(l.en,2)).join(' + '),ex=(t.legs||[]).map(l=>l.ex==null?'':nf(l.ex,2)).join(' + ');
+      return `<tr><td>${esc(t.d)}</td><td class="l"><span class="ckBias ${({Bullish:'bull',Bearish:'bear',Range:'range'})[t.bias]||''}">${esc(t.bias)}</span> ${sg(t.score,0)}</td><td class="l">${t.legs&&t.legs.length?esc(t.legs.map(leg).join(', '))+` <span class="small">· ${esc(t.x)}</span>`:esc(t.why||'no trade')}</td><td>${esc(t.inAt||'')}</td><td>${nf(t.spotIn)}</td><td>${en||'–'}</td><td>${esc(t.outAt||'')}</td><td>${t.spotOut?nf(t.spotOut):'–'}</td><td>${ex||(t.status==='open'?'<span class="tag">open</span>':'–')}</td><td class="l">${esc(t.status==='closed'?t.why:t.status==='open'?'holding':'')}</td><td class="${t.pts>0?'up':t.pts<0?'dn':''}">${t.pts==null?'–':sg(t.pts,1)}</td><td class="${t.rs>0?'up':t.rs<0?'dn':''}">${t.rs==null?'–':sg(t.rs,0)}</td><td class="nt">${esc((t.sig||[]).map(([v,x])=>(v>0?'▲ ':v<0?'▼ ':'• ')+x).join('; '))}</td></tr>`}).join('')+'</tbody>':'<tbody><tr><td class="small">The first paper trade is logged at the first refresh after 9:45 on the next trading day.</td></tr></tbody>';
+}
+document.addEventListener('click',async e=>{if(e.target.id!=='pAI')return;const T=[...PP.trades].sort((a,b)=>a.d.localeCompare(b.d));
+  const txt=['These are automatic paper trades from my Nifty options checklist (fixed rules: entry 9:45 by bias; Bullish = long ATM call, Bearish = long ATM put, Range = short ATM straddle; exit at target / stop on Nifty or 3:15 pm; 1 lot; before charges). Please evaluate the strategy: overall edge, which signals and biases work, whether the stop/target rules help, and concrete rule changes to test. Do not invent numbers.','',
+    'date | bias (score) | trade | in time | Nifty in | entry | out time | Nifty out | exit | why out | points | rupees | signals',
+    ...T.map(t=>[t.d,`${t.bias} (${t.score})`,(t.legs||[]).map(l=>`${l.side>0?'Buy':'Sell'} ${l.k} ${l.cp}`).join(' + ')||t.why,t.inAt,t.spotIn,(t.legs||[]).map(l=>l.en).join('+'),t.outAt||'',t.spotOut||'',(t.legs||[]).map(l=>l.ex??'').join('+'),t.why||t.status,t.pts??'',t.rs??'',(t.sig||[]).map(([v,x])=>(v>0?'+':v<0?'-':'0')+' '+x).join('; ')].join(' | '))].join('\n');
+  try{await navigator.clipboard.writeText(txt);$('pMsg').textContent='Copied: paste it into Claude'}catch{$('pMsg').textContent='Copy failed'}setTimeout(()=>$('pMsg').textContent='',4000)});
+async function loadOC(){try{const d=await getJSON('/api/oc',{cache:'no-store'});if(d&&d.ex&&(!OC||d.t!==OC.t)){OC=d;drawOC();ckDo();jDraw();pLoad()}}catch{}}
 document.addEventListener('click',async e=>{const x=e.target.closest('[data-ox]'),w=e.target.closest('[data-ow]');
   if(x){OCX=+x.dataset.ox;drawOC()}if(w){OCW=+w.dataset.ow;localStorage.setItem('bl_ocw',OCW);drawOC()}
   if(e.target.id==='ocAI'){const t=ocText();try{await navigator.clipboard.writeText(t);$('ocMsg').textContent='Copied: paste it into Claude'}catch{$('ocMsg').textContent='Copy failed'}setTimeout(()=>$('ocMsg').textContent='',4000)}
@@ -773,7 +798,7 @@ async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
     $('wList').innerHTML=REFS.rows.map(a=>`<option value="${esc(a[0])}">${esc(a[5]||'')}</option>`).join('');
-    if(await loadLive())await render();await loadOC();jLoad();}catch(e){$('head').textContent='Could not load data: '+e.message}
+    if(await loadLive())await render();await loadOC();jLoad();pLoad();}catch(e){$('head').textContent='Could not load data: '+e.message}
   setInterval(loadOC,60000);
   setInterval(async()=>{try{const t=LIVE&&LIVE.t,was=loadLive.asked;if(await loadLive()&&(LIVE.t!==t||was)){loadLive.asked=0;if(LIVE.refs!==REFS.asOf){REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());EOD=await getJSON(SITE+'data/breadth.json?v='+Date.now());STK=null}await render()}}catch{}},60000);
 }
