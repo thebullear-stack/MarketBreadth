@@ -1,10 +1,15 @@
 """Breadth Live price fetcher: runs in GitHub Actions (live-fetch.yml), started by the Worker.
 
-5paisa's firewall refuses requests from Cloudflare's servers, but it accepts GitHub's. So the
-Worker only keeps time: every 15 minutes in market hours (or on "Refresh now") it starts this job,
-which logs in to 5paisa with the official SDK (the same path live/fp_test.py proved), reads quotes
-for every stock in site/data/live_codes.json in batches of 50 and writes them to the Worker's KV
-store through the Cloudflare API. The page then reads them from the Worker as before.
+The Worker only keeps time: every 15 minutes in market hours (or on "Refresh now") it starts this
+job, which reads a quote for every stock in site/data/refs.json (same order as live_codes.json) and
+writes them to the Worker's KV store through the Cloudflare API. The page reads them from the Worker.
+
+Sources (29 Dec 2026):
+1. NSE's free public MCP server (cm-market, mcp.nseindia.in/cmmkt/mcp): no login, refreshed about
+   every minute, 1-3 min delayed, includes the day's open. All equities by symbol prefix, 500 a call.
+   NSE's terms: information / learning use, not commercial; this page is private.
+2. 5paisa (official SDK, TOTP login), the old source: fills what NSE lacks (BSE-only stocks, gaps)
+   and takes over completely if NSE fails, returns too few prices or stale data.
 
 The Actions log is public: this script prints only counts and timings, never keys, tokens or the
 client code; the SDK's own printing is suppressed. Read-only: no order functions are called.
@@ -26,6 +31,11 @@ import requests
 SITE = "https://thebullear-stack.github.io/MarketBreadth/"
 INDICES = [["N", 999920000, "Nifty 50"], ["N", 999920005, "Bank Nifty"], ["N", 999920019, "India VIX"]]
 BATCH = 50
+NSE_MCP = "https://mcp.nseindia.in/cmmkt/mcp"
+NSE_CAP = 500                  # most rows cm_get_equity_stocks returns in one call
+NSE_MIN_SHARE = 0.9            # NSE must price this share of the NSE stocks, else 5paisa does all
+NSE_MAX_AGE = 20               # minutes; older NSE data in market hours counts as a failure
+NSE_INDICES = [["NIFTY 50", "Nifty 50"], ["NIFTY BANK", "Bank Nifty"], ["INDIA VIX", "India VIX"]]
 TRIES, RETRY_WAIT = 2, 35      # one retry; 35 s so the 5paisa login gets a fresh TOTP code (they last 30 s)
 NAMES = ["FP_APP_NAME", "FP_APP_SOURCE", "FP_USER_ID", "FP_PASSWORD", "FP_USER_KEY",
          "FP_ENCRYPTION_KEY", "FP_CLIENT_CODE", "FP_PIN", "FP_TOTP_SECRET"]
@@ -116,7 +126,90 @@ def snapshot(q: list, refs: dict, idx: list, hm: str) -> dict | None:
             "ew": round(100 * ew / n, 2), "nf": None if nifty is None else round(nifty, 2)}
 
 
-# ---------------------------------------------------------------- 5paisa
+# ---------------------------------------------------------------- NSE MCP (primary)
+class NseMcp:
+    """Minimal client for NSE's public MCP server (JSON-RPC over HTTP, answers as JSON or SSE)."""
+
+    def __init__(self, url: str = NSE_MCP):
+        self.url, self.sid, self.n = url, None, 0
+        self.h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                  "User-Agent": "breadth-live/1.0"}
+        self._post({"jsonrpc": "2.0", "id": self._id(), "method": "initialize",
+                    "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                               "clientInfo": {"name": "breadth-live", "version": "1"}}})
+        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def _id(self) -> int:
+        self.n += 1
+        return self.n
+
+    def _post(self, body: dict):
+        h = dict(self.h, **({"Mcp-Session-Id": self.sid} if self.sid else {}))
+        r = requests.post(self.url, data=json.dumps(body), headers=h, timeout=30)
+        r.raise_for_status()
+        self.sid = r.headers.get("Mcp-Session-Id") or self.sid
+        txt = r.content.decode("utf-8")
+        for line in txt.splitlines():
+            if line.startswith("data:"):
+                txt = line[5:]
+        return json.loads(txt) if txt.strip() else None
+
+    def call(self, tool: str, args: dict):
+        res = self._post({"jsonrpc": "2.0", "id": self._id(), "method": "tools/call",
+                          "params": {"name": tool, "arguments": args}})
+        if not res or "result" not in res:
+            raise RuntimeError(f"NSE {tool}: {(res or {}).get('error', 'no answer')}")
+        if res["result"].get("isError"):
+            raise RuntimeError(f"NSE {tool} error: {res['result']['content'][0].get('text', '')[:120]}")
+        return json.loads(res["result"]["content"][0]["text"])
+
+
+def nse_quotes(syms: set) -> tuple[dict, list, str | None, float | None]:
+    """Live quotes for the given NSE symbols: {sym: [ltp, high, low, prev close, volume, open]},
+    the index list, the quote date and the data's age in minutes."""
+    m = NseMcp()
+    got: dict = {}
+    stamp, updated = None, None
+
+    def take(prefix: str) -> None:
+        nonlocal stamp, updated
+        d = m.call("cm_get_equity_stocks", {"limit": NSE_CAP, "symbolFilter": prefix})
+        rows = d.get("stocks") or []
+        if len(rows) >= NSE_CAP:            # capped: split this prefix one letter deeper
+            for p2 in sorted({s[:len(prefix) + 1] for s in syms if s.startswith(prefix) and len(s) > len(prefix)}):
+                take(p2)
+            return
+        updated = updated or d.get("updatedAt")
+        for r in rows:
+            sy = r.get("symbol")
+            ltp = r.get("lastTradedPrice") or 0
+            if sy not in syms or ltp <= 0 or (sy in got and r.get("series") != "EQ"):
+                continue
+            got[sy] = [ltp, r.get("highPrice") or None, r.get("lowPrice") or None,
+                       r.get("preClosePrice") or None, r.get("volume") or 0, r.get("openPrice") or None]
+            stamp = max(stamp or "", (r.get("latestTimestamp") or "")[:10]) or stamp
+
+    for p in sorted({s[0] for s in syms}):
+        take(p)
+    age = None
+    if updated:
+        try:
+            t = datetime.fromisoformat(updated[:19]).replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - t).total_seconds() / 60
+        except ValueError:
+            pass
+    idx = []
+    for name, label in NSE_INDICES:
+        try:
+            d = (m.call("cm_get_index_quote", {"indexName": name}) or {}).get("index") or {}
+            if (d.get("last") or 0) > 0:
+                idx.append([label, round(d["last"], 2), round(d.get("previousClose") or 0, 2)])
+        except Exception:
+            pass
+    return got, idx, stamp, age
+
+
+# ---------------------------------------------------------------- 5paisa (backup)
 def login():
     from py5paisa import FivePaisaClient
     cred = {"APP_NAME": S["FP_APP_NAME"], "APP_SOURCE": S["FP_APP_SOURCE"], "USER_ID": S["FP_USER_ID"],
@@ -142,24 +235,22 @@ def tick_date(s) -> str | None:
     return ist(int(m.group(1)) / 1000).strftime("%Y-%m-%d") if m else None
 
 
-def fetch_once(ns: str) -> dict:
-    """Log in, read every quote and write KV "live". Returns the counts for the log."""
-    now = ist()
-    codes = requests.get(SITE + "data/live_codes.json", timeout=30).json()
+def fivepaisa_fill(q: list, codes: list, want: list) -> tuple[int, str | None, list]:
+    """5paisa quotes for the rows in want (indexes into codes), written into q. Returns the number
+    priced, the quote date and the index list."""
     client = login()
-    q = [None] * len(codes["codes"])
     got, last = 0, None
-    for i in range(0, len(codes["codes"]), BATCH):
-        sl = codes["codes"][i:i + BATCH]
+    for i in range(0, len(want), BATCH):
+        part = want[i:i + BATCH]
         try:
-            data = feed(client, [{"Exch": x, "ExchType": "C", "ScripCode": c} for x, c in sl])
+            data = feed(client, [{"Exch": codes[j][0], "ExchType": "C", "ScripCode": codes[j][1]} for j in part])
         except Exception:
             data = []
         by = {f"{d.get('Exch')}{d.get('Token')}": d for d in data}
-        for k, (x, c) in enumerate(sl):
-            d = by.get(f"{x}{c}")
+        for j in part:
+            d = by.get(f"{codes[j][0]}{codes[j][1]}")
             if d and (d.get("LastRate") or 0) > 0:
-                q[i + k] = [d["LastRate"], d.get("High"), d.get("Low"), d.get("PClose"), d.get("TotalQty")]
+                q[j] = [d["LastRate"], d.get("High"), d.get("Low"), d.get("PClose"), d.get("TotalQty")]
                 got += 1
                 last = tick_date(d.get("TickDt")) or last
         time.sleep(0.3)
@@ -173,10 +264,67 @@ def fetch_once(ns: str) -> dict:
                 idx.append([n, round(r["LastRate"] * k, 2), round((r.get("PClose") or 0) * k, 2)])
     except Exception:
         pass
+    return got, last, idx
+
+
+def fetch_once(ns: str) -> dict:
+    """Read every quote (NSE first, 5paisa for the rest) and write KV "live". Returns counts for the log."""
+    now = ist()
+    codes = requests.get(SITE + "data/live_codes.json", timeout=30).json()
+    refs = requests.get(SITE + "data/refs.json", timeout=30).json()
+    C = codes["codes"]
+    q = [None] * len(C)
+    info: dict = {"src": []}
+    idx, last = [], None
+    # 1. NSE: rows of NSE stocks, by symbol (refs rows are in live_codes order).
+    nse_rows = {}
+    if refs.get("asOf") == codes.get("asOf") and len(refs["rows"]) == len(C):
+        ci = {c: i for i, c in enumerate(refs["cols"])}
+        nse_rows = {r[ci["s"]]: i for i, r in enumerate(refs["rows"]) if r[ci["x"]] == "N"}
+    nse_ok = False
+    if nse_rows:
+        try:
+            got, idx, last, age = nse_quotes(set(nse_rows))
+            for sy, z in got.items():
+                q[nse_rows[sy]] = z
+            share = len(got) / len(nse_rows)
+            mins = now.hour * 60 + now.minute
+            live_hours = now.weekday() < 5 and 9 * 60 + 20 <= mins <= 15 * 60 + 30
+            info.update(nse=len(got), nseAge=None if age is None else round(age, 1))
+            if share < NSE_MIN_SHARE:
+                raise RuntimeError(f"NSE priced only {len(got)} of {len(nse_rows)} NSE stocks")
+            if live_hours and age is not None and age > NSE_MAX_AGE:
+                raise RuntimeError(f"NSE data is {age:.0f} min old")
+            nse_ok = True
+            info["src"].append("nse")
+        except Exception as e:
+            print(f"::warning::NSE source failed, using 5paisa: {type(e).__name__}: {clean(e)}")
+            info["nseError"] = f"{type(e).__name__}: {clean(e)}"
+            q = [None] * len(C)
+            idx, last = [], None
+    # 2. 5paisa: everything NSE did not price (all rows if NSE failed).
+    want = [i for i, z in enumerate(q) if z is None]
+    if want:
+        try:
+            if any(not S[k] for k in NAMES):
+                raise RuntimeError("5paisa secrets missing")
+            n5, last5, idx5 = fivepaisa_fill(q, C, want)
+            info["fp"] = n5
+            if n5:
+                info["src"].append("5paisa")
+            last = last or last5
+            idx = idx or idx5
+        except Exception as e:
+            if not nse_ok:
+                raise
+            print(f"::warning::5paisa top-up skipped: {type(e).__name__}: {clean(e)}")
+            info["fpError"] = f"{type(e).__name__}: {clean(e)}"
+    got = sum(1 for z in q if z)
     if not got:
-        raise RuntimeError("5paisa returned no prices")
+        raise RuntimeError("no source returned prices")
     live = {"t": int(time.time() * 1000), "d": now.strftime("%Y-%m-%d"), "hm": now.strftime("%H:%M"),
-            "tick": last, "refs": codes.get("asOf"), "n": got, "q": q, "idx": idx, "day": []}
+            "tick": last, "refs": codes.get("asOf"), "n": got, "q": q, "idx": idx, "day": [],
+            "src": "+".join(info["src"])}
     # Breadth through the day: keep today's earlier points, add this one in market hours.
     try:
         prev = kv_get(ns, "live") or {}
@@ -184,7 +332,6 @@ def fetch_once(ns: str) -> dict:
             live["day"] = [p for p in prev.get("day") or [] if p.get("hm") != live["hm"]]
         mins = now.hour * 60 + now.minute
         if now.weekday() < 5 and 9 * 60 + 14 <= mins <= 15 * 60 + 36:
-            refs = requests.get(SITE + "data/refs.json", timeout=30).json()
             if refs.get("asOf") == codes.get("asOf"):
                 pt = snapshot(q, refs, idx, live["hm"])
                 if pt:
@@ -193,13 +340,13 @@ def fetch_once(ns: str) -> dict:
     except Exception as e:
         print("intraday history skipped:", clean(e))
     kv_put(ns, "live", json.dumps(live, separators=(",", ":")))
-    return {"priced": got, "of": len(q), "tick": last, "idx": len(idx)}
+    return {"priced": got, "of": len(q), "tick": last, "idx": len(idx), **info,
+            "src": "+".join(info["src"])}
 
 
 def main() -> int:
     started = time.time()
     log = {"at": ist().strftime("%Y-%m-%d %H:%M"), "why": WHY, "via": "github"}
-    missing = [k for k, v in S.items() if not v]
     if not (CF_ACCOUNT and CF_TOKEN):
         print("::error::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets missing")
         return 1
@@ -207,15 +354,15 @@ def main() -> int:
     for attempt in range(1, TRIES + 1):
         try:
             ns = ns or kv_namespace()
-            if missing:
-                raise RuntimeError("missing GitHub secrets: " + ", ".join(missing))
+            for k in ("nse", "nseAge", "nseError", "fp", "fpError"):
+                log.pop(k, None)
             log.update(ok=True, **fetch_once(ns))
             log.pop("error", None)
             break
         except Exception as e:
             err = f"{type(e).__name__}: {clean(e)}"
             log.update(ok=False, error=err)
-            last_try = attempt == TRIES or missing
+            last_try = attempt == TRIES
             # Shown as a run annotation, readable without a GitHub login (clean() removes secrets).
             print(f"::{'error' if last_try else 'warning'}::Attempt {attempt} failed: {err}")
             if last_try:

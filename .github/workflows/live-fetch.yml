@@ -5,7 +5,8 @@ name: Breadth Live fetch
 # Backup timer (added 20 Dec 2026, after the Worker's timer skipped all of Fri 18 Dec): GitHub's own
 # schedule, 7 minutes after the Worker's times, 09:22-15:37 IST. GitHub may start these late, so a
 # scheduled run outside 09:10-15:45 IST stops at once.
-# Fetches live quotes from 5paisa and writes them to the Worker's KV store. ~1 minute.
+# Fetches live quotes (NSE public MCP server first, 5paisa as backup) and writes them to the
+# Worker's KV store. ~1 minute.
 on:
   schedule:
     - cron: "52 3 * * 1-5"            # 09:22 IST

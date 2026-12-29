@@ -162,7 +162,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 </div></section>
 
 <footer class="band small"><div class="wrap">
-  <p>Private page for invited users only. Live prices from the owner's 5paisa account, refreshed every 15 minutes from 9:15 am to 3:30 pm IST; reference levels from the last close. Market information, not investment advice.</p>
+  <p>Private page for invited users only. Live prices from NSE's public data service (1–3 minutes delayed; the owner's 5paisa account as backup), refreshed every 15 minutes from 9:15 am to 3:30 pm IST; reference levels from the last close. Market information, not investment advice.</p>
   <p id="foot"></p>
 </div></footer>
 
@@ -260,7 +260,7 @@ const W4=[[20,'1 month'],[62,'3 months'],[125,'6 months'],[251,'52 weeks']];
 // the reference close for most stocks (weekends, holidays, evenings after the build). Comparing that
 // session against itself would be wrong, so the page then shows the dashboard's own figures for it.
 function settled(){
-  // During a session 5paisa's previous close is the reference close. Once the daily build has taken in
+  // During a session the feed's previous close (NSE or 5paisa) is the reference close. Once the daily build has taken in
   // the session, the reference close is that session's close and 5paisa's previous close is older.
   const R=REFS.rows,ci=REFS.cols.indexOf('pc'),q=LIVE.q||[];let n=0,m=0;
   R.forEach((a,i)=>{const z=q[i];if(z&&a[ci]&&z[3]){n++;if(Math.abs(z[3]/a[ci]-1)>.001)m++}});
@@ -293,9 +293,9 @@ function compute(){
   const W=W4;W.forEach(([n])=>{out.b.h[n]=0;out.b.lo[n]=0});
   const [hh,mm]=(LIVE.hm||'15:30').split(':').map(Number),frac=Math.min(1,Math.max(.05,((hh*60+mm)-(9*60+15))/375));
   R.forEach((r,i)=>{
-    const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty]=z;
+    const z=q[i];if(!z)return;const [ltp,hi,lo,pcq,qty,op]=z;
     const base=(pcq&&r.pc&&Math.abs(pcq/r.pc-1)>.005)?pcq:(r.pc||pcq);const chg=ltp/base-1;
-    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,chg,qty,pace,adj:base!==r.pc,h3:r.h62!=null&&hi>=r.h62,off:r.h251?ltp/Math.max(r.h251,hi||0)-1:null,pivs:[...(r.pats||[]),...(r.sp?[['setup',r.sp]]:[])]};add('i:'+r.i,s);
+    const pace=r.vavg?qty/(r.vavg*frac):null;const s={...r,ltp,hi,lo,op:op||null,chg,qty,pace,adj:base!==r.pc,h3:r.h62!=null&&hi>=r.h62,off:r.h251?ltp/Math.max(r.h251,hi||0)-1:null,pivs:[...(r.pats||[]),...(r.sp?[['setup',r.sp]]:[])]};add('i:'+r.i,s);
     if(r.b){const b=out.b;b.n++;b.ew+=chg;if(chg>0)b.adv++;else if(chg<0)b.dec++;
       if(r.s49){b.w50++;if(ltp>r.s49/49)b.a50++}if(r.s199){b.w200++;if(ltp>r.s199/199)b.a200++}
       if(chg>=.04){b.up4++;add('up4',s)}if(chg<=-.04){b.dn4++;add('dn4',s)}
@@ -485,18 +485,18 @@ async function drawCard(s,range){
     const [C,h]=await Promise.all([loadLWC(),getJSON(SITE+'hist/'+histName(s.s)+'.json',{cache:'no-cache'})]);
     if(!$('card').open||$('cdCh')!==box)return;
     const t0=Date.parse(h.t0+'T00:00:00Z')/1000,T=h.d.map(x=>t0+x*86400),n=T.length;
-    // Today's candle: 5paisa's quote has no opening price, so it shows the day's range and the last price.
+    // Today's candle: NSE's quote has the day's open; 5paisa's (backup source) has none, then open = last price.
     const tk=LIVE.tick?Date.parse(LIVE.tick+'T00:00:00Z')/1000:0,today=inDay()&&tk>T[n-1]&&!s.adj&&s.ltp>0;
-    if(today){T.push(tk);h.o.push(s.ltp);h.c.push(s.ltp);h.h.push(Math.max(s.hi||s.ltp,s.ltp));h.l.push(Math.min(s.lo||s.ltp,s.ltp));h.v.push(s.qty||0);
+    if(today){T.push(tk);h.o.push(s.op||s.ltp);h.c.push(s.ltp);h.h.push(Math.max(s.hi||s.ltp,s.ltp));h.l.push(Math.min(s.lo||s.ltp,s.ltp));h.v.push(s.qty||0);
       h.m50.push(s.s49?(s.s49+s.ltp)/50:null);h.m200.push(s.s199?(s.s199+s.ltp)/200:null)}
     const on=cdEma();
-    $('cdLeg').innerHTML=`<span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${EMAS.map(([m,c])=>`<label><input type="checkbox" data-ema="${m}"${on[m]?' checked':''}><i style="background:${c}"></i>${m}-day EMA</label>`).join('')}${P.map((x,j)=>x.g?`<span><i style="background:${PATC[j]}"></i>${esc(NAMES[x.k])} (dashed = pivot)</span>`:'').join('')}${lv.map(([m,,c])=>`<span><i style="height:0;border-top:1px dashed ${c}"></i>${esc(m)}</span>`).join('')}${today?`<span>Last candle = today to ${esc(LIVE.hm)}: range and last price, no open</span>`:inDay()&&s.adj?'<span>Today is not drawn: the previous close was adjusted (split, bonus or dividend)</span>':''}`;
+    $('cdLeg').innerHTML=`<span><i style="background:#2f6fdb"></i>50-day</span><span><i style="background:#ff4f00"></i>200-day</span>${EMAS.map(([m,c])=>`<label><input type="checkbox" data-ema="${m}"${on[m]?' checked':''}><i style="background:${c}"></i>${m}-day EMA</label>`).join('')}${P.map((x,j)=>x.g?`<span><i style="background:${PATC[j]}"></i>${esc(NAMES[x.k])} (dashed = pivot)</span>`:'').join('')}${lv.map(([m,,c])=>`<span><i style="height:0;border-top:1px dashed ${c}"></i>${esc(m)}</span>`).join('')}${today?`<span>Last candle = today to ${esc(LIVE.hm)}${s.op?'':': range and last price, no open'}</span>`:inDay()&&s.adj?'<span>Today is not drawn: the previous close was adjusted (split, bonus or dividend)</span>':''}`;
     $('cdLeg').querySelectorAll('[data-ema]').forEach(b=>b.onchange=()=>{const e=cdEma();e[b.dataset.ema]=b.checked;localStorage.setItem('bl_ema',JSON.stringify(e));cdEmaS[b.dataset.ema]?.applyOptions({visible:b.checked})});
     box.innerHTML='';if(cdChart){cdChart.remove();cdChart=null}
     const dark=matchMedia('(prefers-color-scheme: dark)').matches,ink=dark?'#ececed':'#0b0b0c',grid=dark?'#2a2c30':'#e3e4e7',U='#17804a',D='#c4301c';
     cdChart=C.createChart(box,{autoSize:true,layout:{background:{color:'transparent'},textColor:ink,fontFamily:'Geist, system-ui, sans-serif'},grid:{vertLines:{color:grid},horzLines:{color:grid}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false},crosshair:{mode:0}});
     const cs=cdChart.addCandlestickSeries({upColor:U,downColor:D,borderVisible:false,wickUpColor:U,wickDownColor:D});
-    cs.setData(T.map((t,i)=>{const o={time:t,open:h.o[i],high:h.h[i]??h.c[i],low:h.l[i]??h.c[i],close:h.c[i]};if(today&&i===n)o.color=o.wickColor=s.chg>=0?U:D;return o}));
+    cs.setData(T.map((t,i)=>{const o={time:t,open:h.o[i],high:h.h[i]??h.c[i],low:h.l[i]??h.c[i],close:h.c[i]};if(today&&i===n&&!s.op)o.color=o.wickColor=s.chg>=0?U:D;return o}));
     const vs=cdChart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'v',color:dark?'#3a3c41':'#c7c9ce'});
     cdChart.priceScale('v').applyOptions({scaleMargins:{top:.82,bottom:0}});vs.setData(T.map((t,i)=>({time:t,value:h.v[i]})));
     const ln=(A,c,o)=>{const z=cdChart.addLineSeries({color:c,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,...o});z.setData(T.map((t,i)=>A[i]==null?null:{time:t,value:+A[i].toFixed(2)}).filter(Boolean));return z};
