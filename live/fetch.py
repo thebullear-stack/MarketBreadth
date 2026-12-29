@@ -372,6 +372,9 @@ def main() -> int:
     log["ms"] = int((time.time() - started) * 1000)
     if ns:
         kv_put(ns, "live_log", json.dumps(log))
+    if log.get("ok"):   # counts only (the Actions log is public)
+        print(f"::notice::Priced {log.get('priced')}/{log.get('of')} via {log.get('src')} "
+              f"(NSE {log.get('nse', 0)}, 5paisa {log.get('fp', 0)}, NSE data age {log.get('nseAge')} min)")
     print(json.dumps(log))
     return 0 if log.get("ok") else 1
 
