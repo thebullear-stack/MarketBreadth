@@ -373,16 +373,38 @@ def _price(oc: dict, x: str, k: float, cp: str):
     return None if not r else r[1] if cp == "CE" else r[6]
 
 
+PAPER_COST = 2.0       # points per leg, round trip, for the "net" figures
+FLY_WING = 500         # iron butterfly wings (backtest 29 Dec: expiry-day fly +-500 best)
+
+
+def _leg_val(oc, t, l):
+    return _price(oc, t["x"], l["k"], l["cp"])
+
+
+def _pts(oc, t):
+    v = [(_leg_val(oc, t, l), l) for l in t["legs"]]
+    if any(x is None for x, _ in v):
+        return None, None
+    return round(sum(l["side"] * (x - l["en"]) for x, l in v), 2), [x for x, _ in v]
+
+
 def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
-    """Advance today's paper trade by one run. Returns a short status for the log."""
+    """Advance today's paper trades by one run. Three kinds, entered at the first run from 09:45:
+    chk = the checklist trade (bias -> ATM call / put / short straddle, target / stop on Nifty);
+    strd = short ATM straddle every day, stop Nifty +- straddle;
+    fly = iron butterfly (short ATM straddle + long wings +-FLY_WING) on expiry days only, same stop.
+    Each trade also tracks "hold" = P&L if held to 15:15 regardless of the stop."""
     if now.weekday() >= 5:
         return "weekend"
     d, hm, mins = now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), now.hour * 60 + now.minute
     P = kv_get(ns, "paper") or {"trades": []}
     T = P["trades"]
-    cur = next((t for t in T if t["d"] == d), None)
+    for t in T:
+        t.setdefault("k", "chk")
+    today = [t for t in T if t["d"] == d]
     S = oc.get("spot")
-    if cur is None:
+    changed, notes = False, []
+    if not today:
         if not (PAPER_ENTRY <= mins <= PAPER_LATEST) or not S or oc.get("d") != d:
             return "waiting"
         try:
@@ -392,49 +414,74 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
             phase, last_p50 = None, None
         b = checklist_bias(oc, live_day, phase, last_p50)
         x, k, sm, strd = oc["ex"][0]["d"], b["atm"][0], b["sm"], b["strd"]
-        t = {"d": d, "x": x, "bias": b["bias"], "score": b["score"], "sig": b["sig"], "inAt": hm, "spotIn": S,
-             "pcr": sm["pcr"], "mp": sm["mp"], "cw": sm["cw"], "pw": sm["pw"], "strd": round(strd, 2), "status": "open"}
+        base = {"d": d, "x": x, "bias": b["bias"], "score": b["score"], "sig": b["sig"], "inAt": hm, "spotIn": S,
+                "pcr": sm["pcr"], "mp": sm["mp"], "cw": sm["cw"], "pw": sm["pw"], "strd": round(strd, 2), "status": "open"}
+        ce, pe = _price(oc, x, k, "CE"), _price(oc, x, k, "PE")
+        short = [{"k": k, "cp": "CE", "side": -1, "en": ce}, {"k": k, "cp": "PE", "side": -1, "en": pe}]
+        new = []
+        t = dict(base, k="chk")
         if b["bias"] == "Bullish":
-            t["legs"] = [{"k": k, "cp": "CE", "side": 1, "en": _price(oc, x, k, "CE")}]
-            t["stop"] = round(S - strd / 2, 1)
-            t["target"] = sm["cw"] if sm["cw"] and sm["cw"] > S else round(S + strd, 1)
+            t.update(legs=[{"k": k, "cp": "CE", "side": 1, "en": ce}], stop=round(S - strd / 2, 1),
+                     target=sm["cw"] if sm["cw"] and sm["cw"] > S else round(S + strd, 1))
         elif b["bias"] == "Bearish":
-            t["legs"] = [{"k": k, "cp": "PE", "side": 1, "en": _price(oc, x, k, "PE")}]
-            t["stop"] = round(S + strd / 2, 1)
-            t["target"] = sm["pw"] if sm["pw"] and sm["pw"] < S else round(S - strd, 1)
+            t.update(legs=[{"k": k, "cp": "PE", "side": 1, "en": pe}], stop=round(S + strd / 2, 1),
+                     target=sm["pw"] if sm["pw"] and sm["pw"] < S else round(S - strd, 1))
         elif b["bias"] == "Range":
-            t["legs"] = [{"k": k, "cp": "CE", "side": -1, "en": _price(oc, x, k, "CE")},
-                         {"k": k, "cp": "PE", "side": -1, "en": _price(oc, x, k, "PE")}]
-            t["stop"] = [round(S - strd, 1), round(S + strd, 1)]
-            t["target"] = None
+            t.update(legs=[dict(l) for l in short], stop=[round(S - strd, 1), round(S + strd, 1)], target=None)
         else:
             t.update(status="skip", legs=[], why="bias unclear: no trade")
-        if t["legs"] and any(l["en"] is None for l in t["legs"]):
-            t.update(status="skip", legs=[], why="no option price at entry")
-        T.append(t)
+        new.append(t)
+        new.append(dict(base, k="strd", legs=[dict(l) for l in short], stop=[round(S - strd, 1), round(S + strd, 1)], target=None))
+        if x == d:
+            cw_, pw_ = _price(oc, x, k + FLY_WING, "CE"), _price(oc, x, k - FLY_WING, "PE")
+            new.append(dict(base, k="fly", legs=[dict(l) for l in short] + [{"k": k + FLY_WING, "cp": "CE", "side": 1, "en": cw_},
+                                                                       {"k": k - FLY_WING, "cp": "PE", "side": 1, "en": pw_}],
+                            stop=[round(S - strd, 1), round(S + strd, 1)], target=None))
+        for t in new:
+            if t["legs"] and any(l["en"] is None for l in t["legs"]):
+                t.update(status="skip", legs=[], why="no option price at entry")
+        T.extend(new)
         kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
-        return f"entered {t['bias']}" if t["status"] == "open" else "skipped"
-    if cur["status"] != "open" or not S:
-        return cur["status"]
-    why = None
-    if cur["bias"] == "Bullish":
-        why = "target" if S >= cur["target"] else "stop" if S <= cur["stop"] else None
-    elif cur["bias"] == "Bearish":
-        why = "target" if S <= cur["target"] else "stop" if S >= cur["stop"] else None
-    elif cur["bias"] == "Range":
-        why = "stop" if S <= cur["stop"][0] or S >= cur["stop"][1] else None
-    if not why and mins >= PAPER_EXIT:
-        why = "time 15:15"
-    if not why:
-        return "holding"
-    for l in cur["legs"]:
-        l["ex"] = _price(oc, cur["x"], l["k"], l["cp"])
-    if any(l["ex"] is None for l in cur["legs"]):
-        return "holding (no exit price)"
-    pts = sum(l["side"] * (l["ex"] - l["en"]) for l in cur["legs"])
-    cur.update(status="closed", outAt=hm, spotOut=S, why=why, pts=round(pts, 2), rs=round(pts * PAPER_LOT))
-    kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
-    return f"closed {why} {pts:+.1f} pts"
+        return "entered " + ", ".join(f"{t['k']}:{t['bias'] if t['k'] == 'chk' else t['status']}" for t in new)
+    if not S:
+        return "no spot"
+    for t in today:
+        if t["status"] == "skip" or "hold" in t:
+            continue
+        if t["status"] == "open":
+            why = None
+            if t["k"] == "chk" and t["bias"] == "Bullish":
+                why = "target" if S >= t["target"] else "stop" if S <= t["stop"] else None
+            elif t["k"] == "chk" and t["bias"] == "Bearish":
+                why = "target" if S <= t["target"] else "stop" if S >= t["stop"] else None
+            elif isinstance(t.get("stop"), list):
+                why = "stop" if S <= t["stop"][0] or S >= t["stop"][1] else None
+            if why:
+                pts, ex = _pts(oc, t)
+                if pts is not None:
+                    for l, v in zip(t["legs"], ex):
+                        l["ex"] = v
+                    t.update(status="closed", outAt=hm, spotOut=S, why=why, pts=pts,
+                             net=round(pts - PAPER_COST * len(t["legs"]), 2))
+                    changed = True; notes.append(f"{t['k']} {why}")
+        if mins >= PAPER_EXIT:
+            pts, ex = _pts(oc, t)
+            if pts is None:
+                continue
+            t["hold"] = pts
+            t["holdNet"] = round(pts - PAPER_COST * len(t["legs"]), 2)
+            t["holdSpot"] = S
+            if t["status"] == "open":
+                for l, v in zip(t["legs"], ex):
+                    l["ex"] = v
+                t.update(status="closed", outAt=hm, spotOut=S, why="time 15:15", pts=pts, net=t["holdNet"])
+            changed = True; notes.append(f"{t['k']} 15:15")
+    for t in today:   # rupees for 1 lot
+        if t.get("net") is not None:
+            t["rs"] = round(t["net"] * PAPER_LOT)
+    if changed:
+        kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
+    return "; ".join(notes) or "holding"
 
 
 # ---------------------------------------------------------------- 5paisa (backup)
