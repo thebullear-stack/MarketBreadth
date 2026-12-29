@@ -110,6 +110,17 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 #ocDay{margin:0 0 14px}#ocDay svg{width:100%;height:auto;display:block;max-height:340px}#ocDay text{font-size:11px;fill:var(--mute);font-variant-numeric:tabular-nums}#ocDay .ax{stroke:var(--rule);stroke-width:1}#ocDay h3{font-size:13px;font-weight:600;color:var(--mute);margin:8px 0 2px}
 #ocT tr[data-ok]{cursor:pointer}#ocT tr.ocPick td.k{background:var(--acc);color:#fff}
 @media(max-width:600px){#ocT .ox{display:none}.ocF{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Trading checklist + journal */
+#ocCk{border:1px solid var(--rule);border-left:3px solid var(--acc);border-radius:8px;padding:10px 14px;margin:0 0 14px;background:var(--bg)}
+#ocCk summary{cursor:pointer;font-weight:600}#ocCk summary b{margin-left:6px}
+.ckBias{display:inline-block;padding:1px 10px;border-radius:10px;font-weight:700;font-size:13px;color:#fff;background:var(--mute)}.ckBias.bull{background:var(--up)}.ckBias.bear{background:var(--dn)}.ckBias.range{background:#7a5cc4}
+.ckSig{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;font-size:14px;margin:10px 0}.ckSig .g{color:var(--up)}.ckSig .r{color:var(--dn)}.ckSig .n{color:var(--mute)}
+.ckList{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px;font-size:14px}.ckList label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}.ckList input{margin-top:4px}.ckList s{color:var(--mute)}
+.jf{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 10px;margin:0 0 12px}.jf label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}.jf .w2{grid-column:span 2}.jf .w3{grid-column:span 3}.jf .w6{grid-column:1/-1}
+.jf input,.jf select,.jf textarea{font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}.jf textarea{min-height:2.4em;resize:vertical}
+.jb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.jb button{font:inherit;font-size:13px;padding:5px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}.jb button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+#jT td.nt{white-space:normal;min-width:12em;text-align:left;color:var(--mute)}#jT button{font:inherit;font-size:12px;padding:1px 6px;border:1px solid var(--rule);border-radius:4px;background:none;color:var(--ink);cursor:pointer}
+@media(max-width:700px){.jf{grid-template-columns:repeat(2,minmax(0,1fr))}.jf .w3,.jf .w2{grid-column:span 2}.ckSig{grid-template-columns:minmax(0,1fr)}}
 .chB{font:inherit;font-size:14px;line-height:1;border:0;background:none;padding:2px 4px;margin-left:3px;cursor:pointer;color:var(--mute)}.chB:hover,.chB:focus-visible{color:var(--acc)}
 #card{width:min(980px,96vw);max-height:92vh;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink)}
 #card::backdrop{background:rgba(0,0,0,.55)}
@@ -179,6 +190,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 <section class="band tight" id="ocSec" hidden><div class="wrap panel">
   <h2 id="ocH">Nifty option chain</h2>
   <p class="sub" id="ocS"></p>
+  <details id="ocCk" open><summary>Today's trading checklist <span id="ckHead"></span></summary><div id="ckBody"></div></details>
   <div class="ocBar"><div class="seg" role="group" aria-label="Expiry" id="ocEx"></div>
     <div class="seg" role="group" aria-label="Strikes shown" id="ocW"><button type="button" data-ow="8">±8</button><button type="button" data-ow="15">±15</button><button type="button" data-ow="99">All</button></div>
     <button type="button" class="b2" id="ocAI" title="Copies a plain-text summary you can paste into Claude or another AI">Copy for AI</button>
@@ -189,6 +201,29 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
   <div id="ocDay"></div>
   <div class="scroll"><table id="ocT"></table></div>
   <p class="ocNote">Calls on the left, puts on the right; shaded cells are in the money; the orange-ringed row is nearest to the Nifty level. <b>OI</b> = open interest (bars show size), <b>ΔOI</b> = change since yesterday's close; <b>IV</b> is worked out on this page (Black-Scholes, 6.5% interest). <b>PCR</b> = put OI ÷ call OI. <b>Max pain</b> = the expiry level at which option buyers as a whole would lose most. <b>Call wall / put wall</b> = strikes with the most call / put OI, often read as resistance / support. Prices from 5paisa, refreshed every 5 minutes; market information, not advice.</p>
+</div></section>
+
+<section class="band tight" id="jSec"><div class="wrap panel">
+  <h2>Option trades journal</h2>
+  <p class="sub">Your own record, saved under your sign-in name (same on phone and computer). Market context (Nifty, PCR, max pain, walls, breadth, the checklist's bias) is stored with each trade automatically. P&amp;L = (exit − entry) × quantity for a debit trade, (entry − exit) × quantity for a credit trade, before charges.</p>
+  <form class="jf" id="jF" autocomplete="off">
+    <label>Date<input type="date" name="d" required></label>
+    <label>Time<input type="time" name="t"></label>
+    <label>Expiry<input type="date" name="x" list="jX"></label>
+    <label class="w3">Strategy<select name="st"><option>Long call</option><option>Long put</option><option>Bull call spread</option><option>Bear put spread</option><option>Bull put spread</option><option>Bear call spread</option><option>Iron condor</option><option>Short strangle</option><option>Short straddle</option><option>Other</option></select></label>
+    <label class="w3">Legs / strikes<input name="legs" placeholder="e.g. Buy 25300 CE, Sell 25400 CE"></label>
+    <label>Debit / credit<select name="dc"><option value="D">Debit (paid)</option><option value="C">Credit (received)</option></select></label>
+    <label>Net premium in<input type="number" step="0.05" name="en" required></label>
+    <label>Quantity (units)<input type="number" step="1" name="q" required></label>
+    <label>Nifty stop<input type="number" step="1" name="sl"></label>
+    <label>Nifty target<input type="number" step="1" name="tg"></label>
+    <label>Exit premium<input type="number" step="0.05" name="ex" placeholder="blank = open"></label>
+    <label class="w6">Notes (why, what you saw, what you'd do differently)<textarea name="nt"></textarea></label>
+  </form><datalist id="jX"></datalist>
+  <div class="jb"><button type="button" class="pri" id="jSave">Add trade</button><button type="button" id="jClear">Clear form</button><span class="small" id="jMsg"></span><span style="flex:1"></span>
+    <button type="button" id="jAI">Copy journal for AI review</button><button type="button" id="jCsv">Download CSV</button></div>
+  <div class="ocF" id="jSum"></div>
+  <div class="scroll"><table id="jT"></table></div>
 </div></section>
 
 <footer class="band small"><div class="wrap">
@@ -371,7 +406,7 @@ async function render(){
   $('mvT').innerHTML=`<thead><tr><th>Stock</th><th class="l">Industry</th><th>Price</th><th>Day</th><th>Vol pace</th></tr></thead><tbody>${top.map(s=>`<tr><td>${sym(s)}</td><td class="l">${esc(s.i)}</td><td>${nf(s.ltp,2)}</td><td>${pc(s.chg)}</td><td>${s.pace==null?'–':nf(s.pace,1)+'×'}</td></tr>`).join('')}</tbody>`;
   const mismatch=LIVE.refs&&LIVE.refs!==REFS.asOf;
   $('note').hidden=!(mismatch&&!cl);if(mismatch&&!cl)$('note').textContent='The daily reference file has just been updated; numbers line up again at the next refresh.';
-  O=o;pick(PICK,true);drawDay(cl,last);partAlert(cl);drawWatch();['boT','nhT','mvT'].forEach(sortT);if($('card').open&&CUR)openCard(CUR.s,CUR.L,true);
+  O=o;pick(PICK,true);drawDay(cl,last);partAlert(cl);drawWatch();if(OC)ckDo();['boT','nhT','mvT'].forEach(sortT);if($('card').open&&CUR)openCard(CUR.s,CUR.L,true);
   $('foot').textContent=cl?`Market closed: figures, lists and industries are the dashboard's for ${fdt(asOf)}. Live calculation resumes with the next session's prices.`:`Live data refreshed ${LIVE.d||''} ${LIVE.hm||''} IST.`;
 }
 
@@ -639,7 +674,87 @@ function drawOCC(sel,S,sm,E){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-occ]'),r=e.target.closest('#ocT tr[data-ok]');
   if(b){OCC=b.dataset.occ;localStorage.setItem('bl_occ',OCC);drawOC()}
   if(r){OCK=+r.dataset.ok;if(OCC!=='stk'){OCC='stk';localStorage.setItem('bl_occ',OCC)}drawOC();$('ocDay').scrollIntoView({block:'nearest',behavior:'smooth'})}});
-async function loadOC(){try{const d=await getJSON('/api/oc',{cache:'no-store'});if(d&&d.ex&&(!OC||d.t!==OC.t)){OC=d;drawOC()}}catch{}}
+
+// ---------------------------------------------------------------- Trading checklist (filled from live numbers)
+let CK=null;
+function ckDo(){
+  if(!OC||!OC._sum){$('ocCk').hidden=true;return}$('ocCk').hidden=false;
+  const near=OC.ex[0],S=OC._sum.S,sm=ocSum(near.r,S),T=ocYears(near.d),a=sm.atm,strd=(a[1]||0)+(a[6]||0);
+  const civ=iv(a[1],S,a[0],T,true),piv=iv(a[6],S,a[0],T,false),IV=civ&&piv?(civ+piv)/2:civ||piv;
+  const ph=EOD&&EOD.meta&&EOD.meta.phase,last=EOD&&EOD.days.at(-1),b=O&&O.b,p50=b&&b.w50?100*b.a50/b.w50:null;
+  const D=(OC.day||[]).filter(p=>p.x===near.d&&p.pcr!=null),pcrT=D.length>1?D.at(-1).pcr-D[0].pcr:null;
+  const ix=near.r.findIndex(r=>r[0]===a[0]),win=near.r.slice(Math.max(0,ix-5),ix+6),dC=win.reduce((t,r)=>t+((r[3]??0)-(r[4]??0)),0),dP=win.reduce((t,r)=>t+((r[8]??0)-(r[9]??0)),0);
+  const alertOn=!$('alert').hidden,alertBad=alertOn&&!$('alert').classList.contains('good');
+  const sig=[];let sc=0;const add=(v,txt)=>{sc+=v;sig.push([v,txt])};
+  if(ph)add(ph.state==='U'?1:ph.state==='C'?-1:0,`Market phase: ${ph.name}`);
+  if(p50!=null&&last)add(p50>last.pct50+1?1:p50<last.pct50-1?-1:0,`Breadth: ${nf(p50,1)}% above 50-day (last close ${nf(last.pct50,1)}%)`);
+  if(b&&b.adv+b.dec)add(b.adv>1.2*b.dec?1:b.dec>1.2*b.adv?-1:0,`Advancers / decliners ${b.adv} / ${b.dec}`);
+  if(pcrT!=null)add(pcrT>.05?1:pcrT<-.05?-1:0,`PCR today ${nf(D[0].pcr,2)} → ${nf(D.at(-1).pcr,2)}`);
+  add(dP>1.2*Math.max(dC,0)&&dP>0?1:dC>1.2*Math.max(dP,0)&&dC>0?-1:0,`Fresh writing near the money: puts ${dP>=0?'+':''}${lakh(dP)}, calls ${dC>=0?'+':''}${lakh(dC)}`);
+  if(sm.mp!=null&&S)add(S>sm.mp*1.001?1:S<sm.mp*.999?-1:0,`Nifty ${nf(S)} vs max pain ${nf(sm.mp)}`);
+  const room=S&&sm.cw&&sm.pw?Math.min((sm.cw-S)/S,(S-sm.pw)/S):0,pcrMid=sm.pcr!=null&&sm.pcr>=.8&&sm.pcr<=1.2;
+  const nowI=new Date(Date.now()+5.5*36e5),mins=nowI.getUTCHours()*60+nowI.getUTCMinutes(),early=OC.d===nowI.toISOString().slice(0,10)&&mins<9*60+45;
+  let bias,cls;
+  if(alertBad){bias='Unclear: Nifty and breadth disagree';cls=''}
+  else if(sc>=3){bias='Bullish';cls='bull'}else if(sc<=-3){bias='Bearish';cls='bear'}
+  else if(Math.abs(sc)<=1&&pcrMid&&room>.003){bias='Range';cls='range'}else{bias='Unclear: mixed signals';cls=''}
+  CK={bias:bias.split(':')[0],score:sc,S,sm,strd,IV,p50};
+  const ideas={bull:'Long ATM / 1-ITM call or bull call spread; or a bull put spread below the put wall '+nf(sm.pw)+'.',bear:'Long ATM / 1-ITM put or bear put spread; or a bear call spread above the call wall '+nf(sm.cw)+'.',range:`Iron condor with short strikes at or beyond the walls (${nf(sm.pw)} / ${nf(sm.cw)}).`,'':'Trade smaller or wait; don\'t chase the index.'}[cls];
+  const key='bl_ck_'+OC.d,done=JSON.parse(localStorage.getItem(key)||'{}');
+  const steps=[[ 'notes',`Noted: phase <b>${esc(ph?ph.name:'–')}</b>; walls <b>${nf(sm.pw)}</b> / <b>${nf(sm.cw)}</b>; max pain <b>${nf(sm.mp)}</b>; expected range <b>${S?nf(S-strd):'–'} – ${S?nf(S+strd):'–'}</b> (straddle ${nf(strd,1)}).`],
+    ['wait','Waited until about 9:45 before the first trade'+(early?' <b>(it is before 9:45 now)</b>':'')+'.'],
+    ['bias',`Bias set from breadth, PCR trend and OI build-up: <span class="ckBias ${cls}">${esc(bias.split(':')[0])}</span> (score ${sg(sc,0)}).`],
+    ['strat',`Strategy matches bias and IV (ATM IV ${IV?nf(100*IV,1)+'%':'–'}; high IV favours selling spreads, low IV buying): ${esc(ideas)}`],
+    ['risk','Stop is a Nifty level (beyond a wall or the morning low), target is the next wall, risk is 1–2% of capital or less.'],
+    ['midday','Re-checked at noon and 2:30 with "Copy for AI"; time stop at about 2:30 on expiry day.'],
+    ['journal','After the close: trade written in the journal below and the snapshots downloaded.']];
+  $('ckHead').innerHTML=`<span class="ckBias ${cls}">${esc(bias.split(':')[0])}</span>`;
+  $('ckBody').innerHTML=`<div class="ckSig">${sig.map(([v,t])=>`<div class="${v>0?'g':v<0?'r':'n'}">${v>0?'▲':v<0?'▼':'•'} ${esc(t)}</div>`).join('')}${alertOn?`<div class="${alertBad?'r':'g'}">${alertBad?'▼':'▲'} Participation alert is showing (see top)</div>`:''}</div>
+    <p class="small" style="margin:0">Bias: ${esc(bias)}. ▲ counts +1, ▼ −1; Bullish at +3 or more, Bearish at −3 or less, Range when signals cancel, PCR is 0.8–1.2 and Nifty sits between the walls. A reading of the numbers, not a forecast; let price confirm.</p>
+    <ul class="ckList">${steps.map(([k,t])=>`<li><label><input type="checkbox" data-ck="${k}"${done[k]?' checked':''}><span>${t}</span></label></li>`).join('')}</ul>`;
+  $('ckBody').querySelectorAll('[data-ck]').forEach(c=>c.onchange=()=>{const d=JSON.parse(localStorage.getItem(key)||'{}');d[c.dataset.ck]=c.checked;localStorage.setItem(key,JSON.stringify(d))});
+}
+
+// ---------------------------------------------------------------- Option trades journal (KV per viewer, localStorage fallback)
+let JR={trades:[]},JE=null;
+const DIR={'Long call':'bull','Bull call spread':'bull','Bull put spread':'bull','Long put':'bear','Bear put spread':'bear','Bear call spread':'bear','Iron condor':'range','Short strangle':'range','Short straddle':'range'};
+const jPnl=t=>t.ex===''||t.ex==null||t.en==null||!t.q?null:(t.dc==='C'?t.en-t.ex:t.ex-t.en)*t.q;
+async function jLoad(){try{JR=await getJSON('/api/journal',{cache:'no-store'});localStorage.setItem('bl_journal',JSON.stringify(JR))}catch{JR=JSON.parse(localStorage.getItem('bl_journal')||'{"trades":[]}')}JR.trades=JR.trades||[];jDraw();jReset()}
+async function jStore(){localStorage.setItem('bl_journal',JSON.stringify(JR));try{const r=await fetch('/api/journal',{method:'PUT',body:JSON.stringify(JR)});$('jMsg').textContent=r.ok?'Saved':'Saved on this device only (server said '+r.status+')'}catch{$('jMsg').textContent='Saved on this device only (offline)'}setTimeout(()=>$('jMsg').textContent='',4000)}
+function jReset(){const f=$('jF');f.reset();JE=null;const n=new Date(Date.now()+5.5*36e5).toISOString();f.d.value=n.slice(0,10);f.t.value=n.slice(11,16);if(OC&&OC.ex)f.x.value=OC.ex[0].d;$('jSave').textContent='Add trade'}
+function jDraw(){
+  if(OC&&OC.ex)$('jX').innerHTML=OC.ex.map(e=>`<option value="${e.d}">`).join('');
+  const T=[...JR.trades].sort((a,b)=>(b.d+b.t).localeCompare(a.d+a.t)),C=T.filter(t=>jPnl(t)!=null),P=C.map(jPnl),W=P.filter(v=>v>0),Lo=P.filter(v=>v<=0),tot=P.reduce((a,v)=>a+v,0);
+  const BD={bullish:'bull',bearish:'bear',range:'range'},bd=t=>BD[(t.ctx&&t.ctx.bias||'').toLowerCase()],al=C.filter(t=>DIR[t.st]&&bd(t)&&bd(t)===DIR[t.st]),ag=C.filter(t=>DIR[t.st]&&bd(t)&&bd(t)!==DIR[t.st]);
+  const byS={};C.forEach(t=>{byS[t.st]=(byS[t.st]||0)+jPnl(t)});const best=Object.entries(byS).sort((a,b)=>b[1]-a[1])[0];
+  const sum=a=>a.reduce((s,t)=>s+jPnl(t),0);
+  $('jSum').innerHTML=[[String(T.length),`trades (${T.length-C.length} open)`],[C.length?nf(100*W.length/C.length,0)+'%':'–','win rate (closed)'],[sg(tot,0),'total P&L (₹, before charges)',tot>=0?'up':'dn'],
+    [W.length?nf(W.reduce((a,v)=>a+v,0)/W.length,0):'–','average win (₹)'],[Lo.length?nf(Lo.reduce((a,v)=>a+v,0)/Lo.length,0):'–','average loss (₹)'],
+    [al.length?sg(sum(al),0):'–',`with the checklist's bias (${al.length} trades)`],[ag.length?sg(sum(ag),0):'–',`against it (${ag.length} trades)`],[best?esc(best[0]):'–',best?`best strategy so far (${sg(best[1],0)})`:'best strategy so far']]
+    .map(([v,l,c])=>`<div><b class="${c||''}">${v}</b><span>${esc(l)}</span></div>`).join('');
+  $('jT').innerHTML=T.length?`<thead><tr><th>Date</th><th class="l">Strategy</th><th class="l">Legs</th><th>Entry</th><th>Exit</th><th>Qty</th><th>P&amp;L ₹</th><th class="l">Bias then</th><th>Nifty then</th><th class="l">Notes</th><th></th></tr></thead><tbody>`+
+    T.map(t=>{const p=jPnl(t);return `<tr><td>${esc(t.d)} ${esc(t.t||'')}</td><td class="l">${esc(t.st)}</td><td class="l">${esc(t.legs||'')}${t.x?` <span class="small">· ${esc(t.x)}</span>`:''}</td><td>${nf(t.en,2)} ${t.dc==='C'?'cr':'dr'}</td><td>${t.ex===''||t.ex==null?'<span class="tag">open</span>':nf(t.ex,2)}</td><td>${nf(t.q)}</td><td class="${p==null?'':p>=0?'up':'dn'}">${p==null?'–':sg(p,0)}</td><td class="l">${esc(t.ctx?.bias||'–')}</td><td>${t.ctx?.S?nf(t.ctx.S):'–'}</td><td class="nt">${esc(t.nt||'')}</td><td><button data-je="${esc(t.id)}">Edit</button> <button data-jd="${esc(t.id)}">Delete</button></td></tr>`}).join('')+'</tbody>':'<tbody><tr><td class="small">No trades yet. Fill in the form above after you take a trade.</td></tr></tbody>';
+}
+function jCtx(){return CK?{bias:CK.bias,score:CK.score,S:CK.S,pcr:CK.sm.pcr!=null?+CK.sm.pcr.toFixed(3):null,mp:CK.sm.mp,cw:CK.sm.cw,pw:CK.sm.pw,strd:+(CK.strd||0).toFixed(1),iv:CK.IV?+(100*CK.IV).toFixed(1):null,p50:CK.p50!=null?+CK.p50.toFixed(1):null,at:OC.hm}:null}
+document.addEventListener('click',async e=>{
+  const ed=e.target.closest('[data-je]'),dl=e.target.closest('[data-jd]'),f=$('jF');
+  if(e.target.id==='jSave'){if(!f.reportValidity())return;const v=Object.fromEntries(new FormData(f)),num=k=>v[k]===''?null:+v[k];
+    const t={id:JE||Date.now().toString(36),d:v.d,t:v.t,x:v.x,st:v.st,legs:v.legs.trim(),dc:v.dc,en:num('en'),q:num('q'),sl:num('sl'),tg:num('tg'),ex:v.ex===''?'':+v.ex,nt:v.nt.trim()};
+    const old=JR.trades.find(x=>x.id===t.id);t.ctx=old?old.ctx:jCtx();JR.trades=JR.trades.filter(x=>x.id!==t.id).concat(t);jDraw();jReset();await jStore()}
+  if(e.target.id==='jClear')jReset();
+  if(ed){const t=JR.trades.find(x=>x.id===ed.dataset.je);if(!t)return;JE=t.id;['d','t','x','st','legs','dc','en','q','sl','tg','ex','nt'].forEach(k=>{if(f[k])f[k].value=t[k]??''});$('jSave').textContent='Save changes';f.scrollIntoView({block:'center',behavior:'smooth'})}
+  if(dl&&confirm('Delete this trade from your journal?')){JR.trades=JR.trades.filter(x=>x.id!==dl.dataset.jd);jDraw();await jStore()}
+  if(e.target.id==='jCsv'){const H=['date','time','expiry','strategy','legs','debit_credit','entry','qty','nifty_stop','nifty_target','exit','pnl','bias_then','score_then','nifty_then','pcr_then','maxpain_then','callwall_then','putwall_then','straddle_then','atm_iv_then','pct_above50_then','notes'];
+    const q=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+    const rows=JR.trades.map(t=>{const c=t.ctx||{};return [t.d,t.t,t.x,t.st,t.legs,t.dc,t.en,t.q,t.sl,t.tg,t.ex,jPnl(t),c.bias,c.score,c.S,c.pcr,c.mp,c.cw,c.pw,c.strd,c.iv,c.p50,t.nt].map(q).join(',')});
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[H.join(','),...rows].join('\n')],{type:'text/csv'}));a.download='option-journal.csv';a.click()}
+  if(e.target.id==='jAI'){const T=[...JR.trades].sort((a,b)=>(a.d+a.t).localeCompare(b.d+b.t));
+    const txt=['Please review my Nifty option trades like a strict trading coach. Look for patterns: which strategies and market conditions (bias, PCR, breadth, IV at entry) made or lost money, whether I follow my own checklist bias, sizing and exit mistakes, and give me 3 concrete rules to improve. Do not invent numbers.','',
+      'date | strategy | legs | debit/credit | entry | exit | qty | P&L | bias then (score) | Nifty | PCR | max pain | walls | straddle | IV | % above 50-day | notes',
+      ...T.map(t=>{const c=t.ctx||{};return [t.d+' '+(t.t||''),t.st,t.legs,t.dc==='C'?'credit':'debit',t.en,t.ex===''?'open':t.ex,t.q,jPnl(t)==null?'':Math.round(jPnl(t)),`${c.bias||''} (${c.score??''})`,c.S,c.pcr,c.mp,`${c.pw??''}/${c.cw??''}`,c.strd,c.iv,c.p50,(t.nt||'').replace(/\n/g,' ')].join(' | ')})].join('\n');
+    try{await navigator.clipboard.writeText(txt);$('jMsg').textContent='Copied: paste it into Claude'}catch{$('jMsg').textContent='Copy failed'}setTimeout(()=>$('jMsg').textContent='',4000)}
+});
+async function loadOC(){try{const d=await getJSON('/api/oc',{cache:'no-store'});if(d&&d.ex&&(!OC||d.t!==OC.t)){OC=d;drawOC();ckDo();jDraw()}}catch{}}
 document.addEventListener('click',async e=>{const x=e.target.closest('[data-ox]'),w=e.target.closest('[data-ow]');
   if(x){OCX=+x.dataset.ox;drawOC()}if(w){OCW=+w.dataset.ow;localStorage.setItem('bl_ocw',OCW);drawOC()}
   if(e.target.id==='ocAI'){const t=ocText();try{await navigator.clipboard.writeText(t);$('ocMsg').textContent='Copied: paste it into Claude'}catch{$('ocMsg').textContent='Copy failed'}setTimeout(()=>$('ocMsg').textContent='',4000)}
@@ -658,7 +773,7 @@ async function loadLive(){LIVE=await getJSON('/api/live',{cache:'no-store'});if(
 async function start(){
   try{[REFS,EOD]=await Promise.all([getJSON(SITE+'data/refs.json?v='+Date.now()),getJSON(SITE+'data/breadth.json?v='+Date.now())]);
     $('wList').innerHTML=REFS.rows.map(a=>`<option value="${esc(a[0])}">${esc(a[5]||'')}</option>`).join('');
-    if(await loadLive())await render();loadOC();}catch(e){$('head').textContent='Could not load data: '+e.message}
+    if(await loadLive())await render();await loadOC();jLoad();}catch(e){$('head').textContent='Could not load data: '+e.message}
   setInterval(loadOC,60000);
   setInterval(async()=>{try{const t=LIVE&&LIVE.t,was=loadLive.asked;if(await loadLive()&&(LIVE.t!==t||was)){loadLive.asked=0;if(LIVE.refs!==REFS.asOf){REFS=await getJSON(SITE+'data/refs.json?v='+Date.now());EOD=await getJSON(SITE+'data/breadth.json?v='+Date.now());STK=null}await render()}}catch{}},60000);
 }

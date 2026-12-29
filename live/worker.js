@@ -106,6 +106,17 @@ export default {
 
     if (url.pathname === "/api/live") return json((await env.KV.get("live")) || "{}");
     if (url.pathname === "/api/oc") return json((await env.KV.get("oc")) || "{}");
+    if (url.pathname === "/api/journal") {   // each viewer's own option trades journal
+      const key = "journal_" + who;
+      if (req.method === "PUT") {
+        const body = await req.text();
+        if (body.length > 1000000) return json({ error: "journal too large" }, 413);
+        try { const j = JSON.parse(body); if (!Array.isArray(j.trades)) throw 0; } catch { return json({ error: "bad journal" }, 400); }
+        await env.KV.put(key, body);
+        return json({ ok: true });
+      }
+      return json((await env.KV.get(key)) || '{"trades":[]}');
+    }
     if (url.pathname === "/api/ochist") {   // archived 5-minute option chain snapshots of one day
       const d = url.searchParams.get("d") || "";
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ error: "d=YYYY-MM-DD" }, 400);
