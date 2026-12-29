@@ -36,6 +36,7 @@ NSE_CAP = 500                  # most rows cm_get_equity_stocks returns in one c
 NSE_MIN_SHARE = 0.9            # NSE must price this share of the NSE stocks, else 5paisa does all
 NSE_MAX_AGE = 20               # minutes; older NSE data in market hours counts as a failure
 NSE_INDICES = [["NIFTY 50", "Nifty 50"], ["NIFTY BANK", "Bank Nifty"], ["INDIA VIX", "India VIX"]]
+FP_EVERY = 15                  # minutes: when NSE works, 5paisa tops up the BSE-only stocks this often
 TRIES, RETRY_WAIT = 2, 35      # one retry; 35 s so the 5paisa login gets a fresh TOTP code (they last 30 s)
 NAMES = ["FP_APP_NAME", "FP_APP_SOURCE", "FP_USER_ID", "FP_PASSWORD", "FP_USER_KEY",
          "FP_ENCRYPTION_KEY", "FP_CLIENT_CODE", "FP_PIN", "FP_TOTP_SECRET"]
@@ -302,8 +303,25 @@ def fetch_once(ns: str) -> dict:
             info["nseError"] = f"{type(e).__name__}: {clean(e)}"
             q = [None] * len(C)
             idx, last = [], None
-    # 2. 5paisa: everything NSE did not price (all rows if NSE failed).
+    # 2. 5paisa: everything NSE did not price (all rows if NSE failed). While NSE works, the few rows
+    # it lacks (BSE-only stocks) are fetched from 5paisa every FP_EVERY minutes and carried over from
+    # the previous run in between, so 5paisa is mostly on standby.
     want = [i for i, z in enumerate(q) if z is None]
+    prev = None
+    if want and nse_ok and (now.minute % FP_EVERY) >= 5:
+        try:
+            prev = kv_get(ns, "live") or {}
+            pq = prev.get("q") or []
+            if prev.get("d") == now.strftime("%Y-%m-%d") and prev.get("refs") == codes.get("asOf") and len(pq) == len(q):
+                kept = [i for i in want if pq[i]]
+                for i in kept:
+                    q[i] = pq[i]
+                if kept:
+                    info["kept"] = len(kept)
+                    info["src"].append("kept")
+                want = [i for i in want if not q[i]] if len(kept) == len(want) else want
+        except Exception as e:
+            print("carry-over skipped:", clean(e))
     if want:
         try:
             if any(not S[k] for k in NAMES):
@@ -354,7 +372,7 @@ def main() -> int:
     for attempt in range(1, TRIES + 1):
         try:
             ns = ns or kv_namespace()
-            for k in ("nse", "nseAge", "nseError", "fp", "fpError"):
+            for k in ("nse", "nseAge", "nseError", "fp", "fpError", "kept"):
                 log.pop(k, None)
             log.update(ok=True, **fetch_once(ns))
             log.pop("error", None)
@@ -374,7 +392,8 @@ def main() -> int:
         kv_put(ns, "live_log", json.dumps(log))
     if log.get("ok"):   # counts only (the Actions log is public)
         print(f"::notice::Priced {log.get('priced')}/{log.get('of')} via {log.get('src')} "
-              f"(NSE {log.get('nse', 0)}, 5paisa {log.get('fp', 0)}, NSE data age {log.get('nseAge')} min)")
+              f"(NSE {log.get('nse', 0)}, 5paisa {log.get('fp', 0)}, carried over {log.get('kept', 0)}, "
+              f"NSE data age {log.get('nseAge')} min)")
     print(json.dumps(log))
     return 0 if log.get("ok") else 1
 

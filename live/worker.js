@@ -1,6 +1,6 @@
 // Breadth Live — private intraday version of the NSE Breadth Gauge.
 //
-// Every 15 minutes during market hours (cron), or when a viewer presses "Refresh now", this Worker
+// Every 5 minutes during market hours (cron), or when a viewer presses "Refresh now", this Worker
 // starts the GitHub Actions job live-fetch.yml, which fetches 5paisa quotes for ~1,300 stocks and
 // writes them to this Worker's KV store (5paisa's firewall refuses Cloudflare's servers, GitHub's
 // are accepted). The Worker handles sign-in and serves the page; all breadth maths happens in the

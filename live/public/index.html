@@ -162,7 +162,7 @@ td a{font-weight:600;text-decoration:none;border-bottom:1px solid var(--rule)}
 </div></section>
 
 <footer class="band small"><div class="wrap">
-  <p>Private page for invited users only. Live prices from NSE's public data service (1–3 minutes delayed; the owner's 5paisa account as backup), refreshed every 15 minutes from 9:15 am to 3:30 pm IST; reference levels from the last close. Market information, not investment advice.</p>
+  <p>Private page for invited users only. Live prices from NSE's public data service (1–3 minutes delayed; the owner's 5paisa account as backup), refreshed every 5 minutes from 9:15 am to 3:30 pm IST; reference levels from the last close. Market information, not investment advice.</p>
   <p id="foot"></p>
 </div></footer>
 
@@ -353,11 +353,11 @@ function badge(){
   const n=new Date(Date.now()+5.5*36e5),dw=n.getUTCDay(),m=n.getUTCHours()*60+n.getUTCMinutes();
   const inS=dw>=1&&dw<=5&&m>=9*60+15&&m<=15*60+30,age=Math.max(0,Math.round((Date.now()-LIVE.t)/6e4));
   const ago=age<1?'just now':age<60?`${age} min ago`:`${Math.floor(age/60)} h ${age%60} min ago`;
-  const stale=inS&&age>25&&m>=9*60+40;
+  const stale=inS&&age>12&&m>=9*60+30;
   $('badge').classList.toggle('off',!BADGE.live&&!stale);$('badge').classList.toggle('stale',stale);
   $('badgeT').textContent=stale?(BADGE.live?`Data is ${age} min old · refreshes delayed`:`No live update yet today · last ${fdt(LIVE.d)} ${LIVE.hm} IST`)
     :BADGE.live?`Live · ${LIVE.hm} IST · ${ago}`:BADGE.cl?`Market closed · ${fdt(BADGE.asOf)} close`:`Market closed · last fetch ${LIVE.d} ${LIVE.hm} IST`;
-  $('badge').title=stale?'Prices refresh every 15 minutes in market hours. Try Refresh now; if it stays old, the fetch job may be failing.':'';
+  $('badge').title=stale?'Prices refresh every 5 minutes in market hours. Try Refresh now; if it stays old, the fetch job may be failing.':'';
 }
 setInterval(badge,30000);
 // Breadth through the day: four small charts on one 9:15-15:30 time axis (each its own scale; the last
