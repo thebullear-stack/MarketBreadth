@@ -375,6 +375,18 @@ def _price(oc: dict, x: str, k: float, cp: str):
 
 PAPER_COST = 2.0       # points per leg, round trip, for the "net" figures
 FLY_WING = 500         # iron butterfly wings (backtest 29 Dec: expiry-day fly +-500 best)
+LATE_UNTIL = 13 * 60 + 30   # late-switch checklist: last time a late entry is allowed
+
+
+def _dir_legs(t, bias, k, ce, pe, S, strd, sm):
+    """Checklist direction trade: ATM call (Bullish) / put (Bearish), stop half the straddle against,
+    target the next wall or one straddle."""
+    if bias == "Bullish":
+        t.update(legs=[{"k": k, "cp": "CE", "side": 1, "en": ce}], stop=round(S - strd / 2, 1),
+                 target=sm["cw"] if sm["cw"] and sm["cw"] > S else round(S + strd, 1))
+    else:
+        t.update(legs=[{"k": k, "cp": "PE", "side": 1, "en": pe}], stop=round(S + strd / 2, 1),
+                 target=sm["pw"] if sm["pw"] and sm["pw"] < S else round(S - strd, 1))
 
 
 def _leg_val(oc, t, l):
@@ -412,6 +424,8 @@ def _review(t: dict) -> list:
     mv = S1 - S0
     mvp = 100 * mv / S0
     rng = (t.get("hiS") or S1) - (t.get("loS") or S1)
+    if t["status"] == "skip" and "no late switch needed" in (t.get("why") or ""):
+        return R
     if t["status"] == "skip" or not t.get("legs"):
         if abs(mvp) >= 0.6:
             R.append(["missedTrend", f"No trade, and Nifty moved {mvp:+.1f}% from entry time to 3:15: a trend day was missed"])
@@ -420,7 +434,7 @@ def _review(t: dict) -> list:
         return R
     cost = PAPER_COST * len(t["legs"])
     net, hold = t.get("net"), t.get("holdNet")
-    if t["k"] == "chk" and t["bias"] in ("Bullish", "Bearish"):
+    if t["k"] in ("chk", "late") and t["bias"] in ("Bullish", "Bearish"):
         if abs(mvp) < 0.15:
             R.append(["flatDay", f"Nifty hardly moved ({mvp:+.2f}%): a bought option loses time value on a flat day"])
         elif (mv > 0) == (t["bias"] == "Bullish"):
@@ -468,7 +482,9 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
     """Advance today's paper trades by one run. Three kinds, entered at the first run from 09:45:
     chk = the checklist trade (bias -> ATM call / put / short straddle, target / stop on Nifty);
     strd = short ATM straddle every day, stop Nifty +- straddle;
-    fly = iron butterfly (short ATM straddle + long wings +-FLY_WING) on expiry days only, same stop.
+    fly = iron butterfly (short ATM straddle + long wings +-FLY_WING) on expiry days only, same stop;
+    late = on days the 9:45 bias is Unclear, enter the checklist trade the first time the bias turns
+    Bullish / Bearish (checked every run until 13:30), same stop / target rules.
     Each trade also tracks "hold" = P&L if held to 15:15 regardless of the stop."""
     if now.weekday() >= 5:
         return "weekend"
@@ -500,17 +516,18 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
         short = [{"k": k, "cp": "CE", "side": -1, "en": ce}, {"k": k, "cp": "PE", "side": -1, "en": pe}]
         new = []
         t = dict(base, k="chk")
-        if b["bias"] == "Bullish":
-            t.update(legs=[{"k": k, "cp": "CE", "side": 1, "en": ce}], stop=round(S - strd / 2, 1),
-                     target=sm["cw"] if sm["cw"] and sm["cw"] > S else round(S + strd, 1))
-        elif b["bias"] == "Bearish":
-            t.update(legs=[{"k": k, "cp": "PE", "side": 1, "en": pe}], stop=round(S + strd / 2, 1),
-                     target=sm["pw"] if sm["pw"] and sm["pw"] < S else round(S - strd, 1))
+        if b["bias"] in ("Bullish", "Bearish"):
+            _dir_legs(t, b["bias"], k, ce, pe, S, strd, sm)
         elif b["bias"] == "Range":
             t.update(legs=[dict(l) for l in short], stop=[round(S - strd, 1), round(S + strd, 1)], target=None)
         else:
             t.update(status="skip", legs=[], why="bias unclear: no trade")
         new.append(t)
+        # late switch: only on days the 9:45 bias is Unclear; keeps checking until LATE_UNTIL
+        if b["bias"] == "Unclear":
+            new.append(dict(base, k="late", status="watch", legs=[], ph=phase, p50y=last_p50))
+        else:
+            new.append(dict(base, k="late", status="skip", legs=[], why=f"9:45 bias was {b['bias']}: no late switch needed"))
         new.append(dict(base, k="strd", legs=[dict(l) for l in short], stop=[round(S - strd, 1), round(S + strd, 1)], target=None))
         if x == d:
             cw_, pw_ = _price(oc, x, k + FLY_WING, "CE"), _price(oc, x, k - FLY_WING, "PE")
@@ -525,9 +542,42 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
         return "entered " + ", ".join(f"{t['k']}:{t['bias'] if t['k'] == 'chk' else t['status']}" for t in new)
     if not S:
         return "no spot"
+    if not any(t["k"] == "late" for t in today) and mins <= LATE_UNTIL:   # day started before this strategy existed
+        c = next((t for t in today if t["k"] == "chk"), None)
+        if c and c.get("bias") == "Unclear":
+            try:
+                eod = requests.get(SITE + "data/breadth.json", timeout=30).json()
+                ph, p50y = (eod.get("meta") or {}).get("phase"), (eod.get("days") or [{}])[-1].get("pct50")
+            except Exception:
+                ph, p50y = None, None
+            L = {k: v for k, v in c.items() if k not in ("why", "rev", "path", "hold", "holdNet", "holdSpot")}
+            T.append(dict(L, k="late", status="watch", legs=[], ph=ph, p50y=p50y))
+            today = [t for t in T if t["d"] == d]
+            changed = True
+    for t in today:   # late switch: enter the first time the bias turns Bullish / Bearish
+        if t["k"] != "late" or t["status"] != "watch":
+            continue
+        if mins > LATE_UNTIL:
+            t.update(status="skip", why="bias never turned Bullish or Bearish by 13:30")
+            changed = True; notes.append("late: no switch")
+            continue
+        b = checklist_bias(oc, live_day, t.get("ph"), t.get("p50y"))
+        if b["bias"] not in ("Bullish", "Bearish"):
+            continue
+        x, k, sm, strd = oc["ex"][0]["d"], b["atm"][0], b["sm"], b["strd"]
+        ce, pe = _price(oc, x, k, "CE"), _price(oc, x, k, "PE")
+        if (ce if b["bias"] == "Bullish" else pe) is None:
+            continue
+        t.update(x=x, bias=b["bias"], score=b["score"], sig=b["sig"], inAt=hm, spotIn=S, pcr=sm["pcr"], mp=sm["mp"],
+                 cw=sm["cw"], pw=sm["pw"], strd=round(strd, 2), status="open", hiS=S, loS=S)
+        _dir_legs(t, b["bias"], k, ce, pe, S, strd, sm)
+        changed = True; notes.append(f"late: entered {b['bias']}")
     final = False
     for t in today:
         if "hold" in t or "rev" in t:
+            continue
+        if t["status"] == "watch":
+            _track(t, hm, None, S)
             continue
         if t["status"] == "skip":
             _track(t, hm, None, S)
@@ -547,9 +597,9 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
             changed = True
         if t["status"] == "open":
             why = None
-            if t["k"] == "chk" and t["bias"] == "Bullish":
+            if t["k"] in ("chk", "late") and t["bias"] == "Bullish":
                 why = "target" if S >= t["target"] else "stop" if S <= t["stop"] else None
-            elif t["k"] == "chk" and t["bias"] == "Bearish":
+            elif t["k"] in ("chk", "late") and t["bias"] == "Bearish":
                 why = "target" if S <= t["target"] else "stop" if S >= t["stop"] else None
             elif isinstance(t.get("stop"), list):
                 why = "stop" if S <= t["stop"][0] or S >= t["stop"][1] else None
