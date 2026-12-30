@@ -388,6 +388,82 @@ def _pts(oc, t):
     return round(sum(l["side"] * (x - l["en"]) for x, l in v), 2), [x for x, _ in v]
 
 
+def _track(t: dict, hm: str, pts, S: float) -> None:
+    """5-minute record of an open trade: path [hm, gross pts, Nifty], best / worst point and when,
+    Nifty's high / low while today's trades run (also kept for skipped trades)."""
+    if S:
+        t["hiS"], t["loS"] = max(t.get("hiS") or S, S), min(t.get("loS") or S, S)
+    if pts is None:
+        return
+    t.setdefault("path", []).append([hm, round(pts, 1), round(S or 0)])
+    if t["status"] == "open":
+        if t.get("best") is None or pts > t["best"]:
+            t["best"], t["bestAt"] = round(pts, 1), hm
+        if t.get("worst") is None or pts < t["worst"]:
+            t["worst"], t["worstAt"] = round(pts, 1), hm
+
+
+def _review(t: dict) -> list:
+    """What went right / wrong with one finished trade, as [tag, text] pairs (shown on the page and
+    counted in 'Lessons so far'). Points are net of costs."""
+    R, S0, S1 = [], t.get("spotIn"), t.get("holdSpot")
+    if not S0 or not S1:
+        return R
+    mv = S1 - S0
+    mvp = 100 * mv / S0
+    rng = (t.get("hiS") or S1) - (t.get("loS") or S1)
+    if t["status"] == "skip" or not t.get("legs"):
+        if abs(mvp) >= 0.6:
+            R.append(["missedTrend", f"No trade, and Nifty moved {mvp:+.1f}% from entry time to 3:15: a trend day was missed"])
+        else:
+            R.append(["skipOk", f"No trade; Nifty moved only {mvp:+.1f}% by 3:15, so skipping cost little"])
+        return R
+    cost = PAPER_COST * len(t["legs"])
+    net, hold = t.get("net"), t.get("holdNet")
+    if t["k"] == "chk" and t["bias"] in ("Bullish", "Bearish"):
+        if abs(mvp) < 0.15:
+            R.append(["flatDay", f"Nifty hardly moved ({mvp:+.2f}%): a bought option loses time value on a flat day"])
+        elif (mv > 0) == (t["bias"] == "Bullish"):
+            R.append(["biasRight", f"Bias {t['bias']} and Nifty went {mvp:+.1f}%: direction right"])
+        else:
+            R.append(["biasWrong", f"Bias {t['bias']} but Nifty went {mvp:+.1f}%: the signals were wrong today"])
+    else:
+        prem = t.get("strd") or 0
+        if prem and rng > prem:
+            R.append(["trendDay", f"Nifty's range ({rng:.0f} pts) was bigger than the {prem:.0f} premium collected: a trending day, bad for selling options"])
+        elif prem:
+            R.append(["quietDay", f"Nifty's range ({rng:.0f} pts) stayed inside the {prem:.0f} premium: time decay worked"])
+    if t.get("why") == "stop" and net is not None and hold is not None:
+        d = hold - net
+        if d >= 10:
+            R.append(["stopWhipsaw", f"Stopped at {t.get('outAt')} for {net:+.0f}, but holding to 3:15 would have made {hold:+.0f}: the stop was too tight (whipsaw)"])
+        elif d <= -10:
+            R.append(["stopSaved", f"The stop saved {-d:.0f} pts compared with holding to 3:15 ({hold:+.0f})"])
+    if t.get("why") == "target" and net is not None and hold is not None and hold > net + 10:
+        R.append(["targetEarly", f"Target hit, but holding to 3:15 would have made {hold - net:.0f} pts more"])
+    if t.get("best") is not None and net is not None:
+        b = t["best"] - cost
+        if b >= 15 and net < 0.4 * b:
+            R.append(["gaveBack", f"Was {b:+.0f} at {t.get('bestAt')} but ended {net:+.0f}: a profit target or trailing stop near {b / 2:+.0f} would have kept money"])
+    if t.get("worst") is not None and net is not None:
+        w = t["worst"] - cost
+        if w <= -25 and net > 0:
+            R.append(["painThenGain", f"Was down {w:.0f} at {t.get('worstAt')} before ending {net:+.0f}: it needed room to work"])
+    if net is not None:
+        R.append(["win" if net > 0 else "loss", f"Result {net:+.1f} pts net (Rs {net * PAPER_LOT:+,.0f} for 1 lot)"])
+    return R
+
+
+def _archive(ns: str, P: dict, d: str) -> None:
+    """Monthly backup KV paper_YYYY-MM (no expiry) with every trade of that month, 5-minute paths
+    included. The main 'paper' list keeps paths only for today, so it stays small."""
+    m = d[:7]
+    A = kv_get(ns, "paper_" + m) or {"trades": []}
+    keep = [t for t in A["trades"] if t["d"] != d]
+    A["trades"] = sorted(keep + [t for t in P["trades"] if t["d"] == d], key=lambda t: (t["d"], t.get("k", "")))
+    kv_put(ns, "paper_" + m, json.dumps(A, separators=(",", ":")))
+
+
 def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
     """Advance today's paper trades by one run. Three kinds, entered at the first run from 09:45:
     chk = the checklist trade (bias -> ATM call / put / short straddle, target / stop on Nifty);
@@ -402,6 +478,9 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
     for t in T:
         t.setdefault("k", "chk")
     today = [t for t in T if t["d"] == d]
+    for t in T:   # 5-minute paths live in the monthly archive once the day is over
+        if t["d"] != d:
+            t.pop("path", None)
     S = oc.get("spot")
     changed, notes = False, []
     if not today:
@@ -415,7 +494,8 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
         b = checklist_bias(oc, live_day, phase, last_p50)
         x, k, sm, strd = oc["ex"][0]["d"], b["atm"][0], b["sm"], b["strd"]
         base = {"d": d, "x": x, "bias": b["bias"], "score": b["score"], "sig": b["sig"], "inAt": hm, "spotIn": S,
-                "pcr": sm["pcr"], "mp": sm["mp"], "cw": sm["cw"], "pw": sm["pw"], "strd": round(strd, 2), "status": "open"}
+                "pcr": sm["pcr"], "mp": sm["mp"], "cw": sm["cw"], "pw": sm["pw"], "strd": round(strd, 2), "status": "open",
+                "hiS": S, "loS": S}
         ce, pe = _price(oc, x, k, "CE"), _price(oc, x, k, "PE")
         short = [{"k": k, "cp": "CE", "side": -1, "en": ce}, {"k": k, "cp": "PE", "side": -1, "en": pe}]
         new = []
@@ -445,9 +525,26 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
         return "entered " + ", ".join(f"{t['k']}:{t['bias'] if t['k'] == 'chk' else t['status']}" for t in new)
     if not S:
         return "no spot"
+    final = False
     for t in today:
-        if t["status"] == "skip" or "hold" in t:
+        if "hold" in t or "rev" in t:
             continue
+        if t["status"] == "skip":
+            _track(t, hm, None, S)
+            if mins >= PAPER_EXIT:
+                t["holdSpot"] = S
+                t["rev"] = _review(t)
+                final = True
+            changed = True
+            continue
+        cur, _ = _pts(oc, t)
+        if t["status"] == "open":
+            _track(t, hm, cur, S)
+            changed = True
+        elif cur is not None:
+            t.setdefault("path", []).append([hm, round(cur, 1), round(S)])
+            t["hiS"], t["loS"] = max(t.get("hiS") or S, S), min(t.get("loS") or S, S)
+            changed = True
         if t["status"] == "open":
             why = None
             if t["k"] == "chk" and t["bias"] == "Bullish":
@@ -475,12 +572,17 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
                 for l, v in zip(t["legs"], ex):
                     l["ex"] = v
                 t.update(status="closed", outAt=hm, spotOut=S, why="time 15:15", pts=pts, net=t["holdNet"])
+            t["rev"] = _review(t)
+            final = True
             changed = True; notes.append(f"{t['k']} 15:15")
     for t in today:   # rupees for 1 lot
         if t.get("net") is not None:
             t["rs"] = round(t["net"] * PAPER_LOT)
     if changed:
         kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
+    if final:
+        _archive(ns, P, d)
+        notes.append("reviewed + archived")
     return "; ".join(notes) or "holding"
 
 

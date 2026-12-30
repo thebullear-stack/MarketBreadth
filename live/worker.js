@@ -107,6 +107,11 @@ export default {
     if (url.pathname === "/api/live") return json((await env.KV.get("live")) || "{}");
     if (url.pathname === "/api/oc") return json((await env.KV.get("oc")) || "{}");
     if (url.pathname === "/api/paper") return json((await env.KV.get("paper")) || '{"trades":[]}');
+    if (url.pathname === "/api/paperm") {   // monthly paper-trade archive (with 5-minute paths)
+      const m = url.searchParams.get("m") || "";
+      if (!/^\d{4}-\d{2}$/.test(m)) return json({ error: "m=YYYY-MM" }, 400);
+      return json((await env.KV.get("paper_" + m)) || '{"trades":[]}');
+    }
     if (url.pathname === "/api/journal") {   // each viewer's own option trades journal
       const key = "journal_" + who;
       if (req.method === "PUT") {
