@@ -724,7 +724,8 @@ function mpDraw(){
   $('hMp').textContent=`Momentum portfolio: ${UN} top ${N} (${lab})`;
   mpFilter(U,reb);
   $('mpSum').innerHTML=`Set at the close of <b>${esc(reb)}</b>. Since then the ${N} stocks are <b>${sg(R.since,1)}%</b> on average, the average ${esc(UN)} stock <b>${sg(R.benchSince,1)}%</b>. Next rebalance: close of the last session of <b>${esc(mon(MP.asOf))}</b>.${cap?` Capital ₹${nf(cap,0)} → about ₹${nf(cap/N,0)} a stock.`:''}`;
-  const chips=(L,cls,v)=>L.length?L.map(k=>`<button type="button" class="chip ${cls}" data-mpk="${esc(k)}" data-mpv="${v}" aria-pressed="${k===mpSel}" title="Show ${esc(k)} in the table">${esc(k)}</button>`).join(''):'<span class="small">None</span>';
+  const chips=(L,cls,v)=>L.length?L.map(k=>`<button type="button" class="chip ${cls}" data-mpk="${esc(k)}" data-mpv="${v}" aria-pressed="${k===mpSel}" title="Chart of ${esc(k)} (also highlighted in the table)">${esc(k)} <span aria-hidden="true">▤</span></button>`).join(''):'<span class="small">None</span>';
+  lists.mpBuy=R.in.map(k=>({symbol:k}));lists.mpSell=R.out.map(k=>({symbol:k}));
   // Preview of the next rebalance: the month's last weekday (an exchange holiday moves it a session earlier).
   const lw=(()=>{const a=MP.asOf.split('-').map(Number),d=new Date(Date.UTC(a[0],a[1],0));while(d.getUTCDay()%6===0)d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10)})();
   const nx=esc(fd(lw,{weekday:'short',day:'numeric',month:'short'}));
@@ -1213,7 +1214,8 @@ document.addEventListener('click',e=>{
   if(d.mn){mpN=+d.mn;mpSel=null;store.set('mpN',mpN);full.mp=false;mpDraw()}
   if(d.mr){mpRule=d.mr;mpSel=null;store.set('mpRule',mpRule);mpDraw()}
   if(d.mv){mpView=d.mv;mpSel=null;store.set('mpView',mpView);mpDraw()}
-  if(d.mpk){mpSel=mpSel===d.mpk?null:d.mpk;mpView=d.mpv;mpJump=!!mpSel;store.set('mpView',mpView);mpDraw()}
+  if(d.mpk){mpSel=d.mpk;mpView=d.mpv;mpJump=true;store.set('mpView',mpView);mpDraw();   // highlight the row and open the chart card
+    const k=d.mpv==='today'?'mpBuy':'mpSell';lookup(d.mpk,{k,i:(lists[k]||[]).findIndex(x=>x.symbol===d.mpk)})}
   if(d.mi!==undefined){$('sInd').value=d.mi;momo()}
   if(d.cs){selCmp=d.cs;card();if(innerWidth<900)$('cmpCard').scrollIntoView({behavior:'smooth',block:'start'})}
   if(d.cf){$('cSig').value=d.cf;$('cPat').value='';$('cMin').value='0';$('cStage').value='';$('cInd').value='';full.cmp=false;cmp()}
