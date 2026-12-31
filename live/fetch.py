@@ -214,7 +214,7 @@ def nse_quotes(syms: set) -> tuple[dict, list, str | None, float | None]:
 # ---------------------------------------------------------------- Nifty option chain (5paisa)
 OC_EXPIRIES = 3        # nearest expiries fetched every run
 OC_ARCHIVE_STRIKES = 25  # strikes each side of the money kept in the daily archive (for later analysis)
-OC_ARCHIVE_DAYS = 90
+OC_ARCHIVE_DAYS = None   # keep every day (replays of entry times / strikes for strategy reviews); ~1 MB a day
 
 
 def _ms_list(obj) -> list[int]:
@@ -291,7 +291,7 @@ def store_option_chain(ns: str, oc: dict, now: datetime) -> dict:
                 r = sorted(e["r"], key=lambda z: abs(z[0] - atm))[:2 * OC_ARCHIVE_STRIKES + 1]
                 snap["ex"].append({"d": e["d"], "r": sorted(r)})
             arch["snaps"] = [x for x in arch["snaps"] if x.get("hm") != hm] + [snap]
-            kv_put(ns, f"oc_{d}", json.dumps(arch, separators=(",", ":")), ttl=OC_ARCHIVE_DAYS * 86400)
+            kv_put(ns, f"oc_{d}", json.dumps(arch, separators=(",", ":")), ttl=OC_ARCHIVE_DAYS * 86400 if OC_ARCHIVE_DAYS else None)
         except Exception as e:
             print("option archive skipped:", clean(e))
     return sm
@@ -443,10 +443,14 @@ def _review(t: dict) -> list:
             R.append(["biasWrong", f"Bias {t['bias']} but Nifty went {mvp:+.1f}%: the signals were wrong today"])
     else:
         prem = t.get("strd") or 0
-        if prem and rng > prem:
-            R.append(["trendDay", f"Nifty's range ({rng:.0f} pts) was bigger than the {prem:.0f} premium collected: a trending day, bad for selling options"])
+        so = t.get("spotOut") or S1
+        mx = max((t.get("hiS") or S1) - S0, S0 - (t.get("loS") or S1), abs(so - S0), abs(S1 - S0))   # furthest from entry
+        if prem and mx > prem:
+            R.append(["trendDay", f"Nifty moved up to {mx:.0f} pts from entry, more than the {prem:.0f} premium collected: a trending day, bad for selling options"])
+        elif prem and net is not None and net <= 0:
+            R.append(["slowDecay", f"Nifty stayed inside the {prem:.0f} premium (at most {mx:.0f} pts from entry), but the options did not lose enough value by exit to cover the move and costs"])
         elif prem:
-            R.append(["quietDay", f"Nifty's range ({rng:.0f} pts) stayed inside the {prem:.0f} premium: time decay worked"])
+            R.append(["quietDay", f"Nifty stayed inside the {prem:.0f} premium (at most {mx:.0f} pts from entry): time decay worked"])
     if t.get("why") == "stop" and net is not None and hold is not None:
         d = hold - net
         if d >= 10:
@@ -496,6 +500,13 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
     T = P["trades"]
     for t in T:
         t.setdefault("k", "chk")
+    fixed = False
+    for t in T:   # review rules v2 (31 Dec): redo earlier reviews once
+        if "rev" in t and t.get("rvv") != 2:
+            t["rev"], t["rvv"] = _review(t), 2
+            fixed = True
+    if fixed:
+        kv_put(ns, "paper", json.dumps(P, separators=(",", ":")))
     today = [t for t in T if t["d"] == d]
     for t in T:   # 5-minute paths live in the monthly archive once the day is over
         if t["d"] != d:
@@ -586,7 +597,7 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
             _track(t, hm, None, S)
             if mins >= PAPER_EXIT:
                 t["holdSpot"] = S
-                t["rev"] = _review(t)
+                t["rev"], t["rvv"] = _review(t), 2
                 final = True
             changed = True
             continue
@@ -625,7 +636,7 @@ def paper_step(ns: str, now: datetime, oc: dict, live_day: list) -> str:
                 for l, v in zip(t["legs"], ex):
                     l["ex"] = v
                 t.update(status="closed", outAt=hm, spotOut=S, why="time 15:15", pts=pts, net=t["holdNet"])
-            t["rev"] = _review(t)
+            t["rev"], t["rvv"] = _review(t), 2
             final = True
             changed = True; notes.append(f"{t['k']} 15:15")
     for t in today:   # rupees for 1 lot
