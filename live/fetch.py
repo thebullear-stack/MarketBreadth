@@ -463,6 +463,9 @@ def _review(t: dict) -> list:
         w = t["worst"] - cost
         if w <= -25 and net > 0:
             R.append(["painThenGain", f"Was down {w:.0f} at {t.get('worstAt')} before ending {net:+.0f}: it needed room to work"])
+    if t.get("best") is not None and net is not None:   # high / low point of every trade
+        b, w = t["best"] - cost, t["worst"] - cost
+        R.append(["path", f"Was {b:+.0f} at {t.get('bestAt')} (best) and {w:+.0f} at {t.get('worstAt')} (worst); ended {net:+.0f}"])
     if net is not None:
         R.append(["win" if net > 0 else "loss", f"Result {net:+.1f} pts net (Rs {net * PAPER_LOT:+,.0f} for 1 lot)"])
     return R
